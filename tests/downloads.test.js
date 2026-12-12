@@ -140,3 +140,117 @@ test('open when complete is remembered for a running download only, and shows in
   assert.equal(seen, true);                                                                                    // the app reads it when the download ends
   assert.equal(mgr.setOpenWhenDone(r.id, true), false);                                                        // finished: cannot be set any more
 });
+
+test('zip downloads: extract once, open the folder, then the zip can be moved to the bin', async () => {
+  const { makeZip } = require('./zip-helper');
+  const { mgr, shell } = setup(); shell.trashed = []; shell.trashItem = async p => { shell.trashed.push(p); fs.rmSync(p); };
+  const a = fakeItem('pack.zip', 'https://h.example/pack.zip', 10), r = mgr.add(a); a.finish();
+  const rec = mgr.items.get(r.id);
+  fs.writeFileSync(rec.path, makeZip([{ name: 'pack/', data: '' }, { name: 'pack/one.txt', data: '1' }, { name: 'pack/two.txt', data: '2' }]));
+  const row = () => mgr.payload().items.find(i => i.id === r.id);
+  assert.equal(row().isZip, true); assert.equal(row().extracted, false);
+  assert.equal(shell.trashed.length, 0);
+  const out = await mgr.extract(r.id);
+  assert.equal(out.files, 2); assert.equal(path.basename(out.dir), 'pack'); assert.equal(row().extracted, true);
+  assert.ok(fs.existsSync(path.join(out.dir, 'one.txt')));
+  const again = await mgr.extract(r.id);                                         // asking again only returns the folder
+  assert.equal(again.dir, out.dir); assert.equal(again.again, true);
+  assert.equal(fs.existsSync(rec.path), true);                                  // the zip is kept until asked
+  const zipPath = rec.path;                                                      // (the entry's own path moves to the folder)
+  await mgr.trashZip(r.id);
+  assert.deepEqual(shell.trashed, [zipPath]);
+  assert.equal(row().missing, false); assert.equal(row().isDir, true); assert.equal(row().name, 'pack'); assert.equal(row().extractedFrom, 'pack.zip'); assert.equal(row().isZip, false);   // v36: the entry became the folder
+  assert.ok(fs.existsSync(path.join(out.dir, 'two.txt')));                      // the extracted files stay
+  const t = fakeItem('notes.txt'), rt = mgr.add(t); t.finish();
+  await assert.rejects(() => mgr.extract(rt.id), /not a finished zip/);
+  await assert.rejects(() => mgr.trashZip(rt.id), /not a finished zip/);
+});
+
+test('rename: the file is renamed in its folder, never over another file, and only when finished', () => {
+  const { mgr, store, dir, shell } = setup();
+  const a = fakeItem('report.pdf', 'https://h.example/r.pdf', 10), r = mgr.add(a);
+  assert.throws(() => mgr.rename(r.id, 'x.pdf'), /finished/);                    // still downloading
+  a.finish(); const rec = mgr.items.get(r.id); fs.writeFileSync(rec.path, 'data');
+  const old = rec.path;
+  assert.equal(mgr.rename(r.id, 'Q3 report.pdf'), 'Q3 report.pdf');
+  assert.equal(fs.existsSync(old), false); assert.equal(fs.readFileSync(path.join(path.dirname(old), 'Q3 report.pdf'), 'utf8'), 'data');
+  assert.equal(mgr.payload().items.find(i => i.id === r.id).name, 'Q3 report.pdf');
+  assert.equal(new Store(path.join(dir, 'meta.json')).data.downloads.find(d => d.id === r.id).name, 'Q3 report.pdf');   // saved
+  assert.equal(mgr.rename(r.id, '../../evil:name?.pdf'), 'evil_name_.pdf');                                              // path parts cannot escape
+  assert.equal(path.dirname(mgr.items.get(r.id).path), path.dirname(old));
+  const b = fakeItem('other.pdf'), rb = mgr.add(b); b.finish(); fs.writeFileSync(mgr.items.get(rb.id).path, 'o');
+  const taken = path.basename(mgr.items.get(r.id).path), clash = mgr.renameDetailed(rb.id, taken);   // the name is taken: a number is added, nothing is overwritten
+  assert.equal(clash.conflict, true); assert.equal(clash.wanted, taken); assert.match(clash.name, /^evil_name_ \(1\)\.pdf$/);
+  assert.equal(fs.readFileSync(mgr.items.get(r.id).path, 'utf8'), 'data');       // the other file was not overwritten
+  assert.equal(fs.readFileSync(mgr.items.get(rb.id).path, 'utf8'), 'o');
+  assert.equal(mgr.renameDetailed(rb.id, 'other.pdf').conflict, false);
+  assert.equal(mgr.rename(rb.id, 'other.pdf'), 'other.pdf');                      // same name: nothing to do
+});
+
+test('rename clash: "Rename existing?" gives this file the wanted name and the other file this one\'s numbered name, in the list too', () => {
+  const { mgr, store, dir } = setup();
+  const a = fakeItem('a.pdf', 'https://h.example/a', 10), ra = mgr.add(a); a.finish(); const pa = mgr.items.get(ra.id).path; fs.writeFileSync(pa, 'AAA');
+  const b = fakeItem('b.pdf', 'https://h.example/b', 10), rb = mgr.add(b); b.finish(); const pb = mgr.items.get(rb.id).path; fs.writeFileSync(pb, 'BBB');
+  const c = mgr.renameDetailed(rb.id, 'a.pdf'); assert.equal(c.conflict, true); assert.equal(c.name, 'a (1).pdf');
+  const res = mgr.swapNames(rb.id, c.wanted);
+  assert.equal(res.name, 'a.pdf'); assert.equal(res.other, 'a (1).pdf'); assert.equal(res.otherInList, true);
+  const dirOf = path.dirname(pa);
+  assert.equal(fs.readFileSync(path.join(dirOf, 'a.pdf'), 'utf8'), 'BBB');         // the renamed file has the wanted name
+  assert.equal(fs.readFileSync(path.join(dirOf, 'a (1).pdf'), 'utf8'), 'AAA');      // the older file moved to the numbered name, intact
+  assert.equal(mgr.items.get(rb.id).name, 'a.pdf'); assert.equal(mgr.items.get(ra.id).name, 'a (1).pdf');   // both list entries follow their files
+  assert.equal(mgr.items.get(ra.id).path, path.join(dirOf, 'a (1).pdf'));
+  const saved = new Store(path.join(dir, 'meta.json')).data.downloads;
+  assert.equal(saved.find(d => d.id === ra.id).name, 'a (1).pdf'); assert.equal(saved.find(d => d.id === rb.id).name, 'a.pdf');
+  assert.deepEqual(fs.readdirSync(dirOf).filter(f => f.startsWith('.rename-')), [], 'no temporary file is left');
+  // an existing file that is not in the list is renamed on disk only
+  const d2 = fakeItem('c.pdf', 'https://h.example/c', 10), rc = mgr.add(d2); d2.finish(); fs.writeFileSync(mgr.items.get(rc.id).path, 'CCC');
+  fs.writeFileSync(path.join(dirOf, 'stranger.txt'), 'S');
+  const c2 = mgr.renameDetailed(rc.id, 'stranger.txt'); assert.equal(c2.conflict, true);
+  const r2 = mgr.swapNames(rc.id, 'stranger.txt'); assert.equal(r2.otherInList, false);
+  assert.equal(fs.readFileSync(path.join(dirOf, 'stranger.txt'), 'utf8'), 'CCC'); assert.equal(fs.readFileSync(path.join(dirOf, c2.name), 'utf8'), 'S');
+  // if the wanted name has become free meanwhile, it is a plain rename
+  fs.rmSync(path.join(dirOf, 'a (1).pdf'));
+  assert.equal(mgr.swapNames(rb.id, 'free-name.pdf').name, 'free-name.pdf');
+});
+
+test('rename clash: if the other file cannot be moved, nothing is changed', () => {
+  const { mgr } = setup();
+  const a = fakeItem('a.pdf', 'https://h.example/a', 10), ra = mgr.add(a); a.finish(); fs.writeFileSync(mgr.items.get(ra.id).path, 'AAA');
+  const b = fakeItem('b.pdf', 'https://h.example/b', 10), rb = mgr.add(b); b.finish(); fs.writeFileSync(mgr.items.get(rb.id).path, 'BBB');
+  const c = mgr.renameDetailed(rb.id, 'a.pdf'), dirOf = path.dirname(mgr.items.get(ra.id).path), real = fs.renameSync;
+  fs.renameSync = (from, to) => { if (path.basename(from) === 'a.pdf') throw new Error('EBUSY'); return real(from, to); };
+  try { assert.throws(() => mgr.swapNames(rb.id, c.wanted), /Nothing was changed/); } finally { fs.renameSync = real; }
+  assert.equal(fs.readFileSync(path.join(dirOf, 'a.pdf'), 'utf8'), 'AAA'); assert.equal(fs.readFileSync(path.join(dirOf, 'a (1).pdf'), 'utf8'), 'BBB');
+  assert.equal(mgr.items.get(rb.id).name, 'a (1).pdf');
+});
+
+test('delete: a finished download goes to the bin and leaves the list; a running one cannot be deleted', async () => {
+  const { mgr, store, dir, shell } = setup(); shell.trashed = []; shell.trashItem = async p => { shell.trashed.push(p); fs.rmSync(p); };
+  const a = fakeItem('old.bin', 'https://h.example/o', 10), r = mgr.add(a);
+  await assert.rejects(() => mgr.deleteFile(r.id), /finished/);
+  a.finish(); const rec = mgr.items.get(r.id); fs.writeFileSync(rec.path, 'x'); const p = rec.path;
+  assert.equal(await mgr.deleteFile(r.id), 'old.bin');
+  assert.deepEqual(shell.trashed, [p]); assert.equal(fs.existsSync(p), false);
+  assert.equal(mgr.payload().items.some(i => i.id === r.id), false);
+  assert.equal(new Store(path.join(dir, 'meta.json')).data.downloads.some(d => d.id === r.id), false);
+  const b = fakeItem('gone.bin'), rb = mgr.add(b); b.finish(); fs.rmSync(mgr.items.get(rb.id).path, { force: true });
+  assert.equal(await mgr.deleteFile(rb.id), 'gone.bin');                       // already gone from disk: the row is just removed
+  await assert.rejects(() => mgr.deleteFile('nope'), /finished/);
+});
+
+test('programs and scripts are flagged risky, so the panel shows them in their folder instead of offering to open them', () => {
+  const { mgr } = setup();
+  for (const [name, risky] of [['run.bat', true], ['setup.EXE', true], ['x.ps1', true], ['doc.pdf', false], ['pack.zip', false], ['notes.txt', false]]) {
+    const it = fakeItem(name, 'https://h.example/' + name), r = mgr.add(it); it.finish();
+    assert.equal(mgr.payload().items.find(i => i.id === r.id).risky, risky, name);
+  }
+});
+
+test('the panel is told whether a download has a link to copy', () => {
+  const { mgr } = setup(), a = fakeItem('doc.pdf'), r = mgr.add(a);
+  assert.equal(mgr.payload().items.find(i => i.id === r.id).hasLink, true);
+  assert.match(mgr.linkOf(r.id).url, /^https?:/);
+  mgr.items.get(r.id).url = ''; mgr.items.get(r.id).link = '';
+  assert.equal(mgr.payload().items.find(i => i.id === r.id).hasLink, false);
+  assert.throws(() => mgr.linkOf(r.id), /not kept/);
+});

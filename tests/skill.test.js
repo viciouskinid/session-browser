@@ -40,3 +40,12 @@ test('the invariants the skill promises are present in the code', () => {
   assert.match(main, /helloLocked\(\)/);
   assert.match(main, /3 \* 60 \* 1000|10 \* 60 \* 1000/);                         // held logins expire
 });
+
+test('every skill folder has a SKILL.md with front matter naming itself', () => {
+  for (const name of fs.readdirSync(path.join(root, 'skills'))) {
+    const text = fs.readFileSync(path.join(root, 'skills', name, 'SKILL.md'), 'utf8');
+    assert.match(text, new RegExp(`^---\\nname: ${name}\\ndescription: .{30,}\\n---\\n`), name);
+    assert.ok(!text.includes('\r'), name + ' uses plain line endings');
+  }
+  assert.deepEqual(fs.readdirSync(path.join(root, 'skills')).sort(), ['chat-handover', 'multi-account-login', 'settings-ui', 'single-file-build-pipeline', 'universal-search-ui', 'work-in-bulk']);
+});

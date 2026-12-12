@@ -8,12 +8,13 @@
 <link rel="stylesheet" href="downloads.css">
 </head>
 <body>
+  <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize this panel" tabindex="0" title="Drag to resize"></div>
   <button type="button" id="close" class="x" aria-label="Close panel" title="Close (Esc)">×</button>
   <section id="tab-downloads" class="tab">
     <header>
       <h1>Downloads</h1>
-      <button type="button" id="folder" class="lnk" title="Open the Downloads folder">Open folder</button>
-      <button type="button" id="clear" class="lnk" title="Remove finished downloads from this list. Files are kept.">Clear all</button>
+      <button type="button" id="folder" class="ib" title="Open the Downloads folder"></button>
+      <button type="button" id="clear" class="ib" title="Clear all: remove finished downloads from this list (the files are kept)"></button>
     </header>
     <div class="search"><input id="q" type="search" placeholder="Search downloads" aria-label="Search downloads" autocomplete="off" spellcheck="false"></div>
     <div id="list" role="list"></div>
@@ -32,6 +33,7 @@
   </section>
   <div id="msg" role="status" aria-live="polite"></div>
   <script src="appearance.js"></script>
+  <script src="icons.js"></script>
   <script src="downloads.js"></script>
   <script src="sidepanel.js"></script>
 </body>

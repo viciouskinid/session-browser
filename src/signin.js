@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const GOOGLE_SUFFIXES = ['google.com', 'youtube.com'];
 const GOOGLE_AUTH_NAMES = /^(sid|__secure-1psid|__secure-3psid)$/i;
 
-const STRONG = /^(sid|ssid|hsid|apisid|sapisid|__secure-[13]psid|c_user|xs|li_at|auth_token|sessionid|session_id|sess|connect\.sid|phpsessid|jsessionid|asp\.net_sessionid|_session_id|__session|laravel_session)$/i;
+const STRONG = /^(sid|ssid|hsid|apisid|sapisid|__secure-[13]psid|c_user|xs|li_at|auth_token|sessionid|session_id|sess|sessionkey(v\d+)?(lc)?|connect\.sid|phpsessid|jsessionid|asp\.net_sessionid|_session_id|__session|laravel_session)$/i;
 const GENERIC = /(sess|auth|token|jwt|login|logged|sso|identity|access|refresh|remember)/i;
 const NOISE = /(csrf|xsrf|consent|^_ga|^_gid|^_fbp|^_gcl|analytics|locale|lang|theme|tracking|optanon|cookielaw)/i;
 const LOGIN_PATH = /(^|\/)(log-?in|sign-?in|sign-?up|register|auth|oauth2?|sso|authorize|callback|consent|challenge|verify|2fa|mfa|session\/new)(\/|$|\.)/i;

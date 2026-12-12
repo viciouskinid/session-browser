@@ -60,3 +60,49 @@ button.name:hover:not(:disabled){text-decoration:underline;color:var(--accent)}
 .pwshow{display:flex;align-items:center;gap:8px;margin-top:6px;padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-sm,6px);background:var(--bg)}
 .pwshow code{flex:1;min-width:0;font:12.5px ui-monospace,Consolas,monospace;overflow-wrap:anywhere;user-select:all}
 .pwshow .left{flex:none;font-size:11px;color:var(--muted)}
+
+/* flat icon buttons */
+.ib{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer}
+.ib:hover:not(:disabled),.ib:focus-visible{background:var(--chrome);color:var(--ink);outline:0}
+.ib.danger:hover:not(:disabled){color:var(--danger)}
+.ib:disabled{opacity:.4;cursor:default}
+.acts{display:flex;align-items:center;gap:2px;margin-top:3px}
+
+.ib.busy{opacity:.4;pointer-events:none}
+/* remove-from-list cross, top right of each download */
+.dl{position:relative}
+.dl .rm{position:absolute;top:6px;right:6px;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);opacity:0;transition:opacity .12s}
+.dl:hover .rm,.dl:focus-within .rm{opacity:.9}
+.dl .rm:hover,.dl .rm:focus-visible{opacity:1;background:var(--line);color:var(--ink);outline:0}
+.dl:hover .name,.dl:focus-within .name{padding-right:22px}
+.dl .name{box-sizing:border-box}
+
+/* slim scroll bars, drawn only while the pointer is over the panel */
+#list::-webkit-scrollbar,.scroll::-webkit-scrollbar{width:12px}
+#list::-webkit-scrollbar-track,.scroll::-webkit-scrollbar-track{background:transparent}
+#list::-webkit-scrollbar-thumb,.scroll::-webkit-scrollbar-thumb{background-color:transparent;border:4px solid transparent;border-radius:8px;background-clip:content-box}
+body:hover #list::-webkit-scrollbar-thumb,body:hover .scroll::-webkit-scrollbar-thumb{background-color:color-mix(in srgb,var(--muted) 55%,transparent)}
+body:hover #list::-webkit-scrollbar-thumb:hover,body:hover .scroll::-webkit-scrollbar-thumb:hover,body:hover #list::-webkit-scrollbar-thumb:active,body:hover .scroll::-webkit-scrollbar-thumb:active{background-color:var(--accent);border-width:3px}
+@media (prefers-reduced-motion:reduce){.dl .rm{transition:none}}
+
+.ib.ph{visibility:hidden;pointer-events:none}
+
+.ib.armed{background:var(--danger);color:#fff}
+.ib.armed:hover:not(:disabled){background:var(--danger);color:#fff}
+
+/* drag edge on the left of the docked panel */
+#grip{position:fixed;top:0;bottom:0;left:0;width:7px;z-index:20;cursor:col-resize;touch-action:none}
+#grip::after{content:"";position:absolute;top:0;bottom:0;left:0;width:2px;background:transparent;transition:background .12s}
+#grip:hover::after,#grip:focus-visible::after,#grip.drag::after{background:var(--accent)}
+#grip:focus-visible{outline:0}
+
+.ib.on,.ib[aria-pressed=true]{background:var(--accent-bg);color:var(--accent)}
+
+/* Name clash after a rename */
+.stat .clash{color:var(--danger);font-weight:600}
+.dl .swap{display:block;margin-top:1px;padding:0;border:0;background:transparent;color:var(--accent);font:inherit;font-size:11.5px;text-align:left;cursor:pointer;text-decoration:underline}
+.dl .swap:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+
+/* an extracted folder that took the place of its zip */
+.tile.folder{background:var(--accent);color:var(--on-accent,#fff)}
+.tile.folder svg{width:20px;height:20px}

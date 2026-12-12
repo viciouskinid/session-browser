@@ -20,7 +20,9 @@
     <div id="addrwrap">
       <button type="button" id="home" hidden aria-label="Return to this tab's default address"></button>
       <input id="address" type="text" spellcheck="false" aria-label="Address" placeholder="Search or enter address">
+      <button type="button" id="pagenote" hidden></button>
     </div>
+    <div id="res" role="status" aria-label="App resource use"><span class="hm" id="hm-cpu"><span class="k">CPU</span> <span id="res-cpu">–</span></span><span class="hm" id="hm-mem"><span class="k">RAM</span> <span id="res-mem">–</span><span class="membar" aria-hidden="true"><i id="mb-app"></i><i id="mb-other"></i></span></span></div>
     <button type="button" id="downloads" aria-label="Downloads" aria-pressed="false" title="Downloads (Ctrl+J)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
       <span class="bar" hidden><i></i></span>
@@ -39,16 +41,25 @@
     </button>
   </form>
   <aside id="sidebar" aria-label="Accounts for this website"></aside>
+  <div id="sbgrip" role="separator" aria-orientation="vertical" aria-label="Resize the accounts panel" tabindex="0" title="Drag to resize"></div>
   <main id="stage"></main>
   <div id="toast" role="status" aria-live="polite"></div>
+  <div id="cliptime" hidden role="status" aria-live="polite"></div>
   <div id="sscrim" class="scrim" hidden><div id="settings" role="dialog" aria-modal="true" aria-labelledby="set-title"></div></div>
   <div id="qscrim" class="scrim" hidden><div id="search" role="dialog" aria-modal="true" aria-label="Search"></div></div>
   <div id="scrim" hidden><form id="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title"></form></div>
   <script src="themes.js"></script>
+  <script src="heat.js"></script>
+  <script src="ago.js"></script>
   <script src="engines.js"></script>
+  <script src="lookup.js"></script>
+  <script src="alarm.js"></script>
+  <script src="tasks.js"></script>
   <script src="appearance.js"></script>
   <script src="build.js"></script>
   <script src="ui.js"></script>
+  <script src="taskdialog.js"></script>
+  <script src="settingsindex.js"></script>
   <script src="settings.js"></script>
   <script src="search.js"></script>
 </body>

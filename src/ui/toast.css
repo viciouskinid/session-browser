@@ -10,6 +10,17 @@ button{font:inherit;color:inherit;cursor:pointer}
 .b{max-width:100%;padding:5px 11px;border:1px solid var(--line);border-radius:6px;background:var(--chrome);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .b:hover{border-color:var(--accent)}
 .b.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent,#fff)}
+#b.pre{white-space:pre-wrap;color:var(--ink,#18202c);margin-top:6px}
 #t:empty,#btns:empty{display:none}
 #t:empty+#b{margin-top:0;color:var(--ink,#18202c)}
 html,body{height:auto}
+
+/* icon-only buttons, drawn like the Downloads panel's */
+.b.ib{display:inline-flex;align-items:center;justify-content:center;width:30px;height:28px;padding:0;border-color:transparent;background:transparent;color:var(--muted)}
+.b.ib:hover,.b.ib:focus-visible{background:var(--chrome);color:var(--ink);border-color:transparent;outline:0}
+.b.ib.danger:hover{color:var(--danger)}
+.b.ib.primary{background:var(--accent);color:var(--on-accent,#fff)}
+.b.ib.primary:hover{background:var(--accent);color:var(--on-accent,#fff);filter:brightness(1.1)}
+#btns:has(.ib){gap:4px}
+
+.b.ib.ph{visibility:hidden;pointer-events:none}

@@ -1,0 +1,14 @@
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:transparent;color:var(--ink);font:calc(13px*var(--fs,1))/1.3 system-ui,"Segoe UI",sans-serif}
+body{padding:12px}   /* room for the shadow (the view is bigger than the bar and see-through) */
+#bar{display:flex;align-items:center;gap:4px;height:100%;padding:6px 6px 6px 10px;background:var(--panel,var(--bg));border:1px solid var(--line);border-radius:var(--r-lg,12px);box-shadow:0 8px 24px rgba(0,0,0,.28),0 2px 6px rgba(0,0,0,.16)}
+#q{flex:1;min-width:0;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r-md,8px);background:var(--bg);color:var(--ink);font:inherit;outline:0}
+#q:focus{border-color:var(--accent)}
+#q.none{border-color:var(--danger)}
+#count{flex:none;min-width:48px;text-align:center;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+button{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--ink);font-size:11px;line-height:1;cursor:pointer}
+button:hover{background:var(--line)}
+button:focus-visible,#q:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.tog{font-size:12px;font-weight:650;width:30px;border-radius:var(--r-md,8px)}
+.tog[aria-pressed=true]{background:var(--accent);color:var(--on-accent,#fff)}
+#x{font-size:17px}

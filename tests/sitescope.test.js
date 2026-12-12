@@ -58,3 +58,11 @@ test('only the site\'s own non-sign-in pages are remembered; stale remembered pa
   assert.equal(sc.resumeUrl(home, 'https://claude.ai/chat/abc'), 'https://claude.ai/chat/abc');
   assert.equal(sc.resumeUrl(home, null), home);
 });
+
+test('claude.ai-style sign-in markers (sessionKey cookies) are read as a login by name', () => {
+  const sg = require('../src/signin');
+  const future = Date.now() / 1000 + 1e6;
+  assert.equal(sg.hasLoginCookies([{ name: 'sessionKeyLC', domain: '.claude.ai', expirationDate: future }], 'claude.ai', ['google.com']), true);
+  assert.equal(sg.hasLoginCookies([{ name: 'sessionKeyV3LC', domain: 'claude.ai' }], 'claude.ai', ['google.com']), true);
+  assert.equal(sg.hasLoginCookies([{ name: 'lastActiveOrg', domain: 'claude.ai' }], 'claude.ai', ['google.com']), false);
+});

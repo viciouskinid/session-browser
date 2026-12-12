@@ -144,3 +144,122 @@ test('history keeps visits from tabs without an account; removing an account sti
   st.removeWorkspace(ws.id);
   assert.deepEqual(st.data.history.map(h => h.url), ['https://other.example/seen']);                                    // the account's pages went with it
 });
+
+test('the spelling language is a saved setting and only accepts a language code', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-spell-')), st = new Store(path.join(dir, 'm.json'));
+  assert.equal(st.data.ui.spellLanguage, undefined);                       // unset: the app uses Australian English
+  st.setSettings({ spellLanguage: 'en-GB' }); assert.equal(st.data.ui.spellLanguage, 'en-GB');
+  for (const bad of ['', 'English', 'en_AU', '../x', 'en-AU; drop', 42]) { st.setSettings({ spellLanguage: bad }); assert.equal(st.data.ui.spellLanguage, 'en-GB', String(bad)); }
+});
+
+test('the dictionary is a saved setting and only accepts one of the four known sources', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-syn-')), file = path.join(dir, 'm.json'), st = new Store(file);
+  assert.equal(st.data.ui.dictionarySource, undefined);                       // unset: the app uses Datamuse
+  for (const ok of ['freedict', 'wiktionary', 'offline', 'datamuse']) { st.setSettings({ dictionarySource: ok }); assert.equal(st.data.ui.dictionarySource, ok); }
+  for (const bad of ['', 'google', 'OFFLINE', '../x', 42, null]) { st.setSettings({ dictionarySource: bad }); assert.equal(st.data.ui.dictionarySource, 'datamuse', String(bad)); }
+  st.setSettings({ dictionarySource: 'offline' });
+  assert.equal(new Store(file).data.ui.dictionarySource, 'offline');          // survives a restart
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8')); raw.ui.dictionarySource = 'bogus'; fs.writeFileSync(file, JSON.stringify(raw));
+  assert.equal(new Store(file).data.ui.dictionarySource, undefined);          // a damaged file falls back to the default
+  raw.ui = { synonymSource: 'wiktionary' }; fs.writeFileSync(file, JSON.stringify(raw));
+  const old = new Store(file).data.ui; assert.equal(old.dictionarySource, 'wiktionary'); assert.equal(old.synonymSource, undefined);   // the setting's name in v27
+});
+
+test('notes: the old single note becomes the first note, and a list can be added to, edited, reordered, deleted and restored', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-notes-')), file = path.join(dir, 'm.json');
+  fs.writeFileSync(file, JSON.stringify({ version: 1, workspaces: [{ id: 'w', label: 'W', startUrl: 'https://a.example/', lastSessionId: 's1', sortOrder: 1 }],
+    sessions: [{ id: 's1', workspaceId: 'w', status: 'assigned', label: 'Old', partition: 'p1', createdAt: 5, note: 'Renew in March' }, { id: 's2', workspaceId: 'w', status: 'assigned', label: 'None', partition: 'p2', createdAt: 6 }],
+    googleAccounts: [], downloads: [], history: [], ui: {} }));
+  const st = new Store(file);
+  assert.deepEqual(st.notesOf('s1').map(n => n.text), ['Renew in March']);          // kept
+  assert.equal(st.notesOf('s1')[0].at, 5); assert.deepEqual(st.notesOf('s2'), []);
+  st.addNote('s1', '  Second  '); st.addNote('s1', 'Third\n\n\n\nline');
+  assert.deepEqual(st.notesOf('s1').map(n => n.text), ['Renew in March', 'Second', 'Third\n\nline']);
+  assert.throws(() => st.addNote('s1', '   '), /Type a note/); assert.throws(() => st.addNote('nope', 'x'), /no longer exists/);
+  const [a, b, c] = st.notesOf('s1');
+  st.editNote('s1', b.id, 'Second (edited)'); assert.equal(st.notesOf('s1')[1].text, 'Second (edited)');
+  assert.throws(() => st.editNote('s1', b.id, ''), /cannot be empty/);
+  st.reorderNotes('s1', [c.id, a.id, b.id]); assert.deepEqual(st.notesOf('s1').map(n => n.id), [c.id, a.id, b.id]);
+  for (const bad of [[a.id, b.id], [a.id, a.id, b.id], [a.id, b.id, 'x'], 'no']) assert.throws(() => st.reorderNotes('s1', bad), /changed/);
+  const gone = st.removeNote('s1', a.id); assert.equal(gone.index, 1); assert.deepEqual(st.notesOf('s1').map(n => n.id), [c.id, b.id]);
+  st.restoreNote('s1', gone.note, gone.index); assert.deepEqual(st.notesOf('s1').map(n => n.id), [c.id, a.id, b.id]);
+  assert.throws(() => st.restoreNote('s1', gone.note, 0), /cannot be restored/);     // not twice
+  const again = new Store(file);                                                      // saved, and the migration does not repeat
+  assert.deepEqual(again.notesOf('s1').map(n => n.text), ['Third\n\nline', 'Renew in March', 'Second (edited)']);
+  for (let i = 0; i < 250; i++) try { st.addNote('s2', 'n' + i); } catch { break; }
+  assert.equal(st.notesOf('s2').length, 200);
+  assert.equal(st.addSession('w').notes.length, 0);
+});
+
+test('the same-site new window choice is a saved setting with three values only', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-ss-')), st = new Store(path.join(dir, 'm.json'));
+  assert.equal(st.data.ui.sameSiteOpen, undefined);                          // unset: ask
+  for (const v of ['here', 'tab', 'ask']) { st.setSettings({ sameSiteOpen: v }); assert.equal(st.data.ui.sameSiteOpen, v); }
+  for (const bad of ['', 'window', 'HERE', 5, null]) { st.setSettings({ sameSiteOpen: bad }); assert.equal(st.data.ui.sameSiteOpen, 'ask', String(bad)); }
+});
+
+test('a note link is kept only for the account\'s own website, and survives edit, undo and reload', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { Store } = require('../src/store');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-nl-')), 'm.json');
+  const st = new Store(file);
+  const ws = st.addWorkspace('Shop', 'https://www.shop.example/home');
+  const s = st.addSession(ws.id); st.assign(s.id, 'Work');
+  const n = st.addNote(s.id, 'billing page');
+  assert.equal(st.notesOf(s.id)[0].link, undefined);
+  assert.equal(st.setNoteLink(s.id, n.id, 'https://shop.example/billing?x=1').link, 'https://shop.example/billing?x=1');
+  assert.equal(st.setNoteLink(s.id, n.id, '/orders').link, 'https://www.shop.example/orders');          // a path means this website
+  assert.equal(st.setNoteLink(s.id, n.id, 'https://pay.shop.example/a').link, 'https://pay.shop.example/a'); // another host of the same site
+  assert.throws(() => st.setNoteLink(s.id, n.id, 'https://evil.example/shop.example'), /must be on shop\.example/);
+  assert.throws(() => st.setNoteLink(s.id, n.id, 'javascript:alert(1)'), /web address/);
+  assert.throws(() => st.setNoteLink(s.id, n.id, 'not a link'), /web address/);
+  assert.equal(st.notesOf(s.id)[0].link, 'https://pay.shop.example/a');                                    // a refused link changes nothing
+  st.editNote(s.id, n.id, 'renamed');
+  assert.equal(st.notesOf(s.id)[0].link, 'https://pay.shop.example/a');
+  const gone = st.removeNote(s.id, n.id); st.restoreNote(s.id, gone.note, gone.index);
+  assert.equal(st.notesOf(s.id)[0].link, 'https://pay.shop.example/a');
+  assert.equal(new Store(file).notesOf(s.id)[0].link, 'https://pay.shop.example/a');
+  assert.equal(st.setNoteLink(s.id, n.id, '').link, undefined);                                            // empty removes it
+  assert.equal(new Store(file).notesOf(s.id)[0].link, undefined);
+});
+
+test('closing a website keeps its accounts; the site comes back with them, and a site with no account is simply removed', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { Store } = require('../src/store');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-close-')), 'm.json');
+  const st = new Store(file);
+  const a = st.addWorkspace('Shop', 'https://shop.example/'), b = st.addWorkspace('Blank', 'about:blank');
+  const acct = st.addSession(a.id); st.assign(acct.id, 'Work'); const wait = st.addSession(a.id);
+  const dropped = st.closeWorkspace(a.id);
+  assert.deepEqual(dropped.map(x => x.id), [wait.id]);                       // only the empty Unassigned session goes
+  assert.deepEqual(st.workspaces.map(w => w.id), [b.id]);                    // hidden from the tab strip
+  assert.equal(st.session(acct.id).label, 'Work');                           // the account is still saved
+  assert.equal(new Store(file).findClosed('https://www.shop.example/other').id, a.id);
+  assert.equal(st.findClosed('https://other.example/'), null);
+  st.reopenWorkspace(a.id);
+  assert.deepEqual(st.workspaces.map(w => w.id), [b.id, a.id]);
+  assert.equal(st.sessionsOf(a.id).filter(x => x.status === 'assigned').length, 1);
+  assert.equal(st.closeWorkspace(b.id).length, 0);                           // no account: removed outright
+  assert.equal(st.workspace(b.id), null);
+});
+
+test('custom dictionary words are cleaned, de-duplicated and sorted', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { Store } = require('../src/store');
+  const st = new Store(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-dict-')), 'm.json'));
+  st.setSettings({ customWords: ['zebra', 'Apple', 'apple', 'two words', '', ' pear '] });
+  assert.deepEqual(st.data.ui.customWords, ['Apple', 'pear', 'zebra']);
+  st.setSettings({ customWords: [] });
+  assert.deepEqual(st.data.ui.customWords, []);
+});
+
+test('panel widths are clamped and kept', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { Store } = require('../src/store');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-w-')), 'm.json');
+  const st = new Store(file);
+  st.setSettings({ sidebarWidth: 9999, panelWidth: 10, notesAllWidth: 500.4, bogus: 1 });
+  assert.equal(st.data.ui.sidebarWidth, 460); assert.equal(st.data.ui.panelWidth, 260); assert.equal(st.data.ui.notesAllWidth, 500);
+  st.setSettings({ sidebarWidth: 'wide' }); assert.equal(st.data.ui.sidebarWidth, 460);
+  assert.equal(new Store(file).data.ui.panelWidth, 260);
+});

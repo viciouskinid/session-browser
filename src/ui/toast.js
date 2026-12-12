@@ -6,9 +6,12 @@ toast.onShow(p => {
   toast.setId(p.id);
   $('#t').textContent = p.title || (p.buttons && p.buttons.length ? '' : 'Notice');
   $('#b').textContent = p.body || '';
+  $('#b').classList.toggle('pre', !!p.pre);   // a definition keeps its line breaks
   $('#btns').replaceChildren(...(p.buttons || []).map(b => {
+    if (b.blank) { const ph = document.createElement('span'); ph.className = 'b ib ph'; ph.setAttribute('aria-hidden', 'true'); return ph; }   // keeps the other buttons where they always are
     const e = document.createElement('button');
-    e.type = 'button'; e.className = 'b' + (b.primary ? ' primary' : ''); e.textContent = b.label; e.title = b.label;
+    e.type = 'button'; e.className = 'b' + (b.primary ? ' primary' : '') + (b.icon ? ' ib' + (b.icon === 'trash' ? ' danger' : '') : ''); e.title = b.label;
+    if (b.icon && typeof ICONS === 'object' && ICONS[b.icon]) { e.append(icon(b.icon)); e.setAttribute('aria-label', b.label); } else e.textContent = b.label;   // icon only, same picture as the Downloads panel
     e.addEventListener('click', () => toast.act(b.id));
     return e;
   }));

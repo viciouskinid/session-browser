@@ -1,0 +1,35 @@
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:transparent;color:var(--ink);font:calc(13px*var(--fs,1))/1.4 system-ui,"Segoe UI",sans-serif}
+body{padding:12px}   /* room for the shadow: the view is bigger than the box, so the shadow is not cut off */
+#box{display:flex;flex-direction:column;max-height:calc(100vh - 24px);background:var(--panel,var(--bg));border:1px solid var(--line);border-radius:var(--r-lg,12px);box-shadow:0 10px 30px rgba(0,0,0,.28),0 2px 6px rgba(0,0,0,.18);overflow:hidden}
+#scroll{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain;padding:6px 8px 0}   /* the room for the scrollbar is always there, so the text does not re-wrap (and the height jump) when it appears */
+#list{list-style:none;margin:0;padding:0 0 4px}
+.note{position:relative;display:flex;align-items:flex-start;gap:4px;padding:6px 6px 6px 2px;border-radius:var(--r-md,8px)}
+.note:hover,.note:focus-within{background:var(--chrome)}
+.note.dragging{opacity:.4}
+.note.drop-before::before,#list.drop-end::after{content:"";position:absolute;left:4px;right:4px;top:-2px;height:3px;border-radius:2px;background:var(--accent)}
+#list.drop-end{position:relative}#list.drop-end::after{top:auto;bottom:0}
+.grip{flex:none;width:18px;height:22px;padding:0;border:0;background:transparent;color:var(--muted);cursor:grab;font-size:13px;line-height:22px;letter-spacing:-2px;opacity:.55}
+.note:hover .grip,.grip:focus-visible{opacity:1}
+.grip:active{cursor:grabbing}
+.text{flex:1;min-width:0;padding:2px 4px;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text}
+.text:hover{background:var(--bg)}
+.edit{flex:1;min-width:0;width:100%;resize:none;padding:2px 4px;border:1px solid var(--accent);border-radius:5px;background:var(--bg);color:var(--ink);font:inherit;outline:0;overflow:hidden}
+.racts{flex:none;display:flex;align-items:center;gap:2px}
+.mini{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;opacity:0}
+.note:hover .mini,.mini:focus-visible,.note:focus-within .mini{opacity:1}
+.mini:hover{background:var(--line);color:var(--ink)}
+.note{flex-wrap:wrap}
+.note.linked .text{cursor:pointer}
+.note.linked .text::after{content:" \2197";color:var(--accent);font-size:.9em}
+.linkrow{flex:0 0 100%;padding:2px 4px 2px 22px}
+.linkin{display:block;width:100%;height:26px;padding:0 8px;border:1px solid var(--accent);border-radius:5px;background:var(--bg);color:var(--ink);font:inherit;outline:0}
+.del{flex:none;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;font-size:14px;line-height:1;opacity:0}
+.note:hover .del,.del:focus-visible{opacity:1}
+.del:hover{background:var(--danger);color:var(--on-accent,#fff)}
+#undo{display:flex;align-items:center;gap:8px;margin:0 12px 4px;padding:4px 8px;border-radius:var(--r-md,8px);background:var(--chrome);font-size:12px;color:var(--muted)}
+.lnk{padding:0;border:0;background:transparent;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline}
+footer{padding:6px 10px 10px}
+#add{display:block;width:100%;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r-md,8px);background:var(--bg);color:var(--ink);font:inherit;outline:0}
+#add:focus{border-color:var(--accent)}
+[hidden]{display:none!important}

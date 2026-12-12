@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
+<title>Find</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="find.css">
+</head>
+<body>
+  <div id="bar" role="search">
+    <input id="q" type="text" placeholder="Find in page" aria-label="Find in page" autocomplete="off" spellcheck="false">
+    <span id="count" aria-live="polite"></span>
+    <button type="button" id="mc" class="tog" aria-pressed="false" title="Match case" aria-label="Match case">Aa</button>
+    <button type="button" id="prev" title="Previous match (Shift+Enter)" aria-label="Previous match">&#9650;</button>
+    <button type="button" id="next" title="Next match (Enter)" aria-label="Next match">&#9660;</button>
+    <button type="button" id="x" title="Close (Esc)" aria-label="Close find">&times;</button>
+  </div>
+  <script src="appearance.js"></script>
+  <script src="find.js"></script>
+</body>
+</html>

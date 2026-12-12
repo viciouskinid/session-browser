@@ -26,8 +26,8 @@ because the app is unsigned. The script is excluded from the packaged app.
 ## Using it
 
 The tabs sit in the window's title bar, like Chrome's, with the system minimise/maximise/close buttons at the right. There is
-no menu bar: the **three-dot menu** at the right of the toolbar holds New website, Downloads, Show/Hide accounts panel,
-Cut/Copy/Paste/Select all, Reload, Open in system browser and Exit. The **Accounts** button at the left of the toolbar
+no menu bar: the **three-dot menu** at the right of the toolbar holds Settings, Use a saved login…, Open in system browser, Developer console
+and Exit, each with a flat line icon (the same icon set as the right-click menu). The **Accounts** button at the left of the toolbar
 shows or hides the left panel (it remembers your choice).
 
 1. Press **+** (Ctrl/Cmd+T) and enter a site such as `mail.google.com`. Each website is a Chrome-style tab with its own icon.
@@ -38,11 +38,13 @@ shows or hides the left panel (it remembers your choice).
    for the next login. If you signed in with Google it is named after that Google account's email. Otherwise it is named
    after an email in the page title, or "Account 1", "Account 2". Use **Rename** any time.
 4. Click any account to switch. Click **Unassigned session** again to sign in to another one.
-5. Right-click an account for **Rename**, **Close** and **Remove**. **×** at the right of an account closes it: it is unloaded (frees memory), stays signed in, and reopens when you click it.
-   Press **×** on a closed (greyed) account to remove it and delete its saved login. **×** on the Unassigned session starts
-   over with a fresh signed-out one.
+5. Right-click an account for **Rename**, **Log in / Log out**, **Open** and **Remove account…**. **×** on the Unassigned session starts
+   over with a fresh signed-out one. The ring round an account's picture shows what its page is doing (blue spinning: working,
+   green: idle, amber pulsing: waiting, grey dashed: not open), the dot shows signed in, and a blue bar slides along the bottom
+   of the row while the page loads.
 
-Closing a website tab deletes all its sessions from this computer. Your online accounts are never deleted.
+Closing a website tab keeps its accounts (and their saved logins). Add the same website again, or type its address in a blank tab, and
+the tab returns with them. A tab with no account is simply removed. Your online accounts are never deleted.
 If detection misses a site, **Name it manually** appears under the Unassigned session as a fallback.
 
 ### Downloads
@@ -245,3 +247,207 @@ See `SECURITY.md`.
 - **History** lists every page opened in any tab, with or without an account (up to 1000), each with its date and time, and the date is searchable too. Removing an account removes its pages; visits from tabs without an account are kept.
 - **Sign-in on load**: a waiting session kept from an earlier run that already holds a live login (or a stored token) is named as an account at start-up, instead of waiting for a cookie to change.
 - Back, forward, reload, add-tab and close icons are drawn as SVG so they are centred in their circles.
+- **Spelling language** (Settings > General): Australian English (en-AU) until you choose another; applies to red underlines and the right-click Spelling menu in every tab.
+- **Zip downloads**: **Open extracted** (panel row, right-click menu, completion balloon, or "Open extracted when complete" at the start). It extracts next to the zip into a folder named after it (a single top-level folder is used as it is), never overwrites, and skips links. Afterwards **Delete zip** moves the zip to the Recycle Bin / Trash. Extraction refuses paths outside the folder and stops at 8 GB or 50,000 files. This adds one dependency, `yauzl` (run `npm install`).
+- The domain pill beside the address bar has the same corners as the address field.
+- **New tab** always starts with an empty, editable address bar (the cursor is in it), even when the address bar had focus; the previous tab's address no longer stays behind.
+
+## Added in v17
+
+- **Notes**: hover an account (or right-click > Notes…) to open a notes panel above the page, to the right of the accounts panel. A list of notes per account: click a note to edit it (Enter saves, Esc cancels), drag the ⋮⋮ handle (or press the up and down arrow keys on it) to reorder, × deletes (with Undo), and the box at the bottom adds a note. An account's earlier single note became the first note of its list. The first note also shows under the account's name.
+- **Activity** chip beside each account name: **Working** (loading, playing sound, or busy), **Waiting** (it finished something, or its title changed, while you were elsewhere; clears when you open it), **Idle** and **Inactive** (not open). It is a heuristic read once a second (see `src/activity.js`).
+- **Ctrl+F** finds text in the page: Enter and Shift+Enter step through matches, Aa matches case, Esc closes.
+- **Rename** a finished download from its balloon (Rename), the Downloads panel or its right-click menu. It renames the file in its folder and never overwrites another file. If the name is taken, the file gets a number (`name (1).ext`), its row shows **File exists** in red next to the size, and **Rename existing?** takes the place of the date and time. Both go 6 seconds after the pointer leaves the row (they wait while it is over the row; coming back restarts the count). Clicking **Rename existing?** gives this file the name you typed and moves the file that had it to `name (1).ext`; if that other file is also in the list its entry follows it, otherwise it is renamed on disk only. If the other file cannot be renamed (for example another program has it open) nothing changes.
+
+## Added in v18
+
+- **Notes panel** is plainer: just the list and an "Add a note" line (Enter adds). It grows with its notes and only scrolls once it reaches the height of the accounts panel. Floating boxes (notes, find bar) are see-through around their shadow, so no dark square corners.
+- **Accounts / All notes tabs**: the header of the accounts panel has two icon tabs, **Accounts** and **All notes**. All notes replaces the list of accounts with the notes of every account, grouped under the account's name, with a search box (the note or the account name). Clicking a note selects its account and switches back to the Accounts tab (a note with a link also opens it). Arrow keys move between the tabs.
+- **Back and Forward** (right of the tabs): step through the accounts you selected, like a browser's history. Each website tab has its own trail, kept in memory only (empty when the app opens). Selecting a new account after going back drops what was ahead. A closed account opens again when you step to it; a removed one is skipped. Logic in `src/trail.js`.
+- **Downloads**: **Open extracted** is a split button (the arrow offers **Open & delete zip**). **Delete** moves a finished file to the Recycle Bin / Trash and removes its row. A finished file can be **dragged out of the panel onto a page's upload area** (uses a real file drag, like dragging from Explorer).
+- **New windows on the same website**: a balloon asks Open here (this account) or New tab. Settings > General can make either the standing choice. Other websites still open in a new tab.
+
+## Added in v19
+
+- **Accounts panel**: only the list scrolls (the tab icons, the All notes search box and the build line stay put). The Unassigned session is the first row of the Accounts tab, and the build line sits flush at the bottom with no gap.
+- **Downloads panel**: actions are flat icons with tooltips (show in folder, rename, remove from list, delete; pause, resume, cancel while downloading); the header's open-folder and clear-all are icons too. There is no Open button: click the file name to open it. Programs and scripts (.exe, .bat, .ps1 and similar) are never run from the browser, so clicking their name shows them in their folder.
+
+## Roadmap (not built yet; also listed in Settings > About > Planned)
+
+- **A different VPN for each account**: Private Internet Access (PIA) integration so each account session can use its own VPN. A future idea.
+
+
+### Saved logins, console and links
+- Click a username or password box and the saved logins for that exact site are offered. **Ctrl+Shift+L** (or the menu, or right-click in a
+  box, **Use a saved login…**) offers them on request on any https page. After choosing one on a username-only step, its password is
+  filled on the next step of the same site.
+- **F12** or **Ctrl+Shift+I** (menu: **Developer console**) opens Chromium's developer tools for the page in front. Its Console tab runs
+  JavaScript on that page, as that account.
+- Right-click a link for **Open link in system browser**.
+- Zips are extracted into a folder named after the zip.
+- Skills for Claude live in `skills/` (multi-account-login, chat-handover, work-in-bulk, single-file-build-pipeline, universal-search-ui, settings-ui).
+
+### Sizes, resources and sign-in
+- Drag the right edge of the accounts list, the left edge of the docked panel (Downloads, Saved passwords, Saved sessions), to resize them. Arrow keys work on a focused edge. Sizes are remembered.
+- Click **CPU / RAM** beside the address bar to open **Settings, Resources**: this computer's memory (used by the system and other
+  programs, used by this app, free), the app's total, then each tab. Click a tab to see each of its accounts.
+- A sign-in is recognised from the site's login cookies and storage, and also from the page itself showing an account menu or a Log out
+  link. An account is shown as Working while its page is loading, playing sound, busy, or says it is working (for example a chat that is
+  streaming a reply or showing a Stop button).
+- Right-click a selected word (or a misspelled one) for **Synonyms**, and for **Define** (its definition in a small popup, with a Copy button).
+  **Define is left out only for a word that is spelled wrong**: the app asks the page's own spell checker (Chromium's, with the words you
+  added), so a misspelled word gets Spelling and Synonyms but no Define. If the spell checker does not answer (0.8 s), Define is still offered. Define does not depend on the Synonyms setting.
+  Settings, General, **Dictionary** picks the source for both: **Datamuse** (default), **Free Dictionary API**, **Wiktionary** (its English
+  entry for definitions, its "Synonyms" lists for synonyms) or the **Built-in offline dictionary** (about 83,000 words with definitions, from
+  Princeton WordNet 3.0 in `src/data/definitions.json.gz`, and 27,000 with synonyms from the MIT `synonyms` package; nothing is sent).
+  Online sources are sent the one word only, never a page address or account. A definition is fetched only when Define is clicked.
+  Turn both off with **Definitions and synonyms** in the same place. `tools/build-dictionary.js` rebuilds the offline file from WordNet's files.
+- The right-click menu has flat line icons (`src/menuicons.js`; PNGs for a light and a dark menu in `assets/menu-icons/`, made by
+  `tools/build-icons.js`). **Add to dictionary** is at the bottom of the **Spelling** submenu, below a divider.
+- **Search settings**: the box in the header of the Settings window finds a setting by name, by what it does ("night" finds Mode) or by its
+  choices, and by theme name. Results are grouped by category, the rail shows a count for each category, Up/Down and Enter choose, **/** focuses
+  the box, the first Esc clears it and the next closes Settings. Choosing a result opens its page, scrolls to the setting and highlights it for
+  about 2 s; it never changes the setting (a theme result fills the gallery's search and does not apply the theme). The list of settings is
+  `src/ui/settingsindex.js`; `tests/settings-index.test.js` fails if a row on the page (`data-sid`) and an entry in the list disagree.
+- **Use a saved login…** in the right-click menu of a text box appears only on an https site that has a saved login (Ctrl+Shift+L and the main
+  menu work anywhere).
+- **Settings, Status guide** explains the rings, dots and bars on the account rows. **Settings, Diagnostics** shows why a sign-in is or is not
+  detected (cookie names and flags and what the page shows, never values) with a Copy report button.
+- **Settings, Resources, Free memory** (per account, per tab, or for everything not in view) unloads pages to give their memory back. Accounts stay
+  signed in and load again when opened; the page in view is reloaded instead; nothing is freed while a download is running.
+- If a download balloon does not appear, `startup-error.log` in the app's data folder says why.
+
+## Added in v26
+- **Settings, Appearance (and every other Settings page)**: a radio button now shows your choice on the first click. The page used to redraw before the app had sent its new state, so it drew the old value until the next click. It now asks for the current state first.
+- **Downloads panel**: a **Copy download link** icon on every item that has a link (also while it downloads, and after the file is gone). A link kept from an earlier run has lost its part after the `?`; the panel says so.
+- **Heat colour behind CPU and RAM** beside the address bar. Clear while the computer has room, a pale yellow from 30% load, then orange, then solid red at 100%. The numbers are still this app's own use; the colour is the whole computer's (CPU busy, memory in use). Point at it for both. The text colour is picked so it stays readable on any theme.
+- **Settings, Resources, Free memory automatically** (off by default). When the computer's memory use is above the limit (50 to 98% in half-percent steps, default 85; it is checked every second once use is at or above 90%, otherwise every 3 seconds), the account used longest ago is unloaded first, one at a time, with a pause between so memory can settle, until use drops below the limit. Never unloaded: the page in view, a page that is loading, playing sound or working (a chat writing a reply), an account with nothing saved to come back to, or one used in the last 2 minutes. Nothing is unloaded while a download runs. One notice sums up each spell of freeing.
+- **Settings, Resources**: each account shows **when it was last used** ("In view now", "Last used 12 min ago"). The time is when the account was last in view in the focused window, saved when you switch away and once a minute while in view.
+- Tests added: `tests/heat.test.js` (colour ramp, readable text, time-ago wording), `tests/autofree.test.js` (order, what is skipped, limits, saved settings), and a download-link check in `tests/downloads.test.js`.
+
+## Freezing, restoring and the RAM figure (v31)
+- **Freeze accounts you are not using** (Settings, Resources; off by default). After the chosen time (2 minutes to 1 hour) since an account was last viewed, its page is frozen: it keeps everything but stops running, so it uses no processor time and Windows can move its memory to the page file. Optionally ("Let go of spare memory first", on by default) the page first runs a garbage collection (`HeapProfiler.collectGarbage`; tested in Electron: a 350 MB test page returned to about 100 MB). It thaws as soon as the account is selected. Never for the account in view, or one that is loading, playing sound, working or has a sign-in popup. Resources shows "Frozen (was 412 MB)" on the account. It uses the page's debugging protocol (`Page.setWebLifecycleState`) in `freezeSession` in `src/main.js`. `Memory.forciblyPurgeJavaScriptMemory` is deliberately **not** used: tested in Electron, it stops the page for good. In the same test a page that was still shown was **not** frozen by `Page.setWebLifecycleState`, so after asking, the app pings the page; if it answers, Resources shows "Could not freeze (the page kept running)" and the page is left alone. Whether a hidden page freezes on Windows is unverified (the test machine had no real window visibility). Notifications from a frozen account do not arrive until it is opened.
+- **Keep where you were** (Settings, Resources; off by default). When memory is freed by unloading an account, the page's scroll position and the text of ordinary text boxes are kept in memory (never on disk) and put back after it loads again, only into boxes that are still empty after 2 seconds, never into password/card/code-like boxes or rich editors, and not at all once you have clicked, typed or scrolled. Pages that scroll inside a panel rather than the whole page are not restored.
+- The **RAM** figure beside the address bar reads like `13% of 63%`: this app's share, then the whole computer's memory in use. A thin bar under it shows the same: the coloured part is this app (green to red as the computer fills), grey is every other program, empty is free. The tooltip has the sizes and the breakdown.
+- **Start-up test** (`tests/startup.test.js`): loads `src/main.js` against a fake `electron` and fails on any start-up error, including two IPC handlers with the same name (which stops the real app opening). `tests/ipc-channels.test.js` also checks `call()` channels and duplicate handlers.
+
+## Added in v35
+- **Header CPU and RAM checkboxes** (Settings, Resources, Header). *Show CPU use in the header* is off by default, *Show RAM use in the header* is on. With both unticked the whole readout is hidden. CPU now reads like RAM: this app, then the whole computer (`5% of 22%`). Stored as `showCpu` (true only when ticked) and `showRam` (false only when unticked), so an older settings file behaves as before except that CPU is hidden.
+- **Alarm and colour for an account** (right-click an account > *Alarm & highlight…*; named "Alarm and colour" in v35). Every part is optional: **In (minutes)** or **At (time)** (typing in one empties the other; a time that has passed today means tomorrow), a **background colour** (8 presets, any colour, or none), and **Play a sound when the time is reached** (needs a time). Rules:
+  - Colour only (no time): the colour stays until cleared (*Clear* in the overlay, or *Clear alarm & highlight* in the menu).
+  - With a time: the colour shows until the time, then it is removed. The row pulses, the taskbar button flashes and, if asked, two soft tones repeat every 2 seconds, until the alarm is switched off.
+  - Switching off: any touch of the account row (pointer move or hover, press, focus, right-click). If that account is the one showing, the row does not count; a real touch of its page does (pointer move, press, key, wheel, touch; never an event made by a script). Touches in the first 1.2 seconds are ignored so movement already under way does not stop it. After it is switched off nothing is kept.
+  - **Countdown**: the soonest waiting alarm of any account is shown in minutes (`Next alarm in 12 min · Work`) above the build time with a divider; a ringing one shows `Ringing: Work` instead.
+  - Saved with the account, so alarms survive a restart. One that came due while the app was closed rings as soon as the app starts. Text colour on a coloured row is black or white, whichever has more contrast.
+  - Code: `src/ui/alarm.js` (pure rules), `alarmTick`/`ackAlarm` in `src/main.js`, `alarmDialog` and the sound in `src/ui/ui.js`, the touch reporter in `src/sitepreload.js`.
+- **Fixed: account text went blank on hover.** A leftover rule (`.item:hover .text{padding-right:48px}`) reserved room for hover buttons that no longer exist, so the name was cut short on hover (measured 153 px to 105 px).
+- **Less space above the Accounts and All notes buttons** (22 px to 4 px).
+- Tests: `tests/alarm.test.js`.
+
+## Added in v36
+- **Alarm & highlight overlay, redone.** The name changed (it was "Alarm and colour"). A segmented choice: **No time** (only the highlight colour, kept until cleared), **In** (minutes from now: 5, 10, 15, 30 min, 1 h, 2 h buttons or any number) and **At** (a time of day: large hour and minute pickers, with AM/PM in 12-hour locales, and a line saying whether it rings today or tomorrow). Highlight colour and Play a sound as before (a sound needs a time).
+- **Alarms are saved and shown as a time.** An existing alarm opens on its clock time, not on minutes left, and says "Set for 3:30 pm (today, in 12 min)". The countdown above the build time is unchanged (minutes).
+- **Reuse an alarm**: chips for the alarms already set on other accounts and the ones used lately (kept as `recentAlarms`, six at most, no repeats). Choosing one fills the form (time, colour, sound); nothing is set until Set is pressed.
+- **Load all accounts** (the round-arrow button left of Back, in the Accounts panel header). Opens, one at a time (a second apart), every account of the website tab that is not loaded (Closed ones, including those unloaded to free memory). Accounts already open are left alone (reloading could lose typed text); the account in view stays in view. Each loaded account counts as just used for Free memory and Freeze, so those do not undo it at once. A notice at the end says how many loaded and which could not. The button spins while it runs. Code: `loadAllAccounts` in `src/main.js`.
+- **Extract and delete leaves a folder, not a dead zip.** After *Extract, open the folder, then delete the zip* (or *Delete the zip* later), the zip's entry in Downloads becomes the extracted folder in the same place: folder icon, the folder's name, "Folder · size · from name.zip", the original date and source. Open and Show in folder act on the folder, Rename renames it (a dot in a folder name is not an extension) and Delete sends it to the Recycle Bin / Trash. A folder cannot be dragged out of the panel. A zip that was never extracted still shows "File was moved or deleted" after its zip is deleted. Stored as `isDir` and `extractedFrom` in the download record.
+- Tests: `tests/v36.test.js`; `tests/downloads.test.js` updated for the folder entry.
+
+## Added in v37
+- **Open closed accounts** (the button left of Back in the Accounts panel; called *Load all accounts* in v36). Tooltip: "Open closed accounts". It opens every account of the website tab that is not open (Closed ones, including those unloaded to free memory), **15 at a time** with a one-second pause between batches. Accounts already open are left alone (reloading could lose typed text). The icon is now a window with a plus (it was a round arrow, which looked like Reload), the button is greyed out when nothing is closed, and it pulses while it works. The messages say "opened". Code: `loadAllAccounts` and `LOAD_BATCH` in `src/main.js`; the channel is still `tab:loadall`.
+- **Fixed: a gap before "highlight" in the account right-click menu.** On Windows a single `&` in a menu label marks a keyboard shortcut and is hidden, which left a double space. The labels are now `Alarm && highlight…` and `Clear alarm && highlight` (a real & is written `&&` in any native menu label).
+- **Spelling suggestions on hover** (Settings, General, *Spelling suggestions on hover*; on by default). Rest the pointer on a misspelled word in a text box, text area or editable page area (about 0.45 s) and a small list of suggested spellings (six at most) appears under it, with *Add to dictionary*. Click a suggestion to replace the word (inserted like typing, so Undo works). It closes when you move away, press a key, scroll or press Escape. Not offered for: acronyms, camelCase names, words touching digits, addresses and paths, password boxes, boxes with spellcheck off, or text boxes that are scaled or very long (over 20,000 characters).
+  - How: `src/sitepreload.js` (end of file). The page's own spell checker is asked about the one word under the pointer (`webFrame.isWordMisspelled`, `getWordSuggestions`). A text box cannot say which word a point is over, so its text is laid out again in an off-screen copy and the pointer is looked up there. The list is drawn in a closed shadow root with constructed styles. Only the main frame of an account answers (`spell:hover-on`, `spell:add` in `src/main.js`).
+  - **Untested in the real Electron app and on Windows** (checked in headless Chromium with a stubbed spell checker: text area including wrapped lines, single-line box, rich editable area, replace, Add to dictionary, closing).
+- Tests: `tests/v37.test.js` (the word rules are run straight from `sitepreload.js` between the `SPELLHOVER-PURE` markers); `alarm.test.js` and `v36.test.js` updated for the `&&` labels.
+
+## Added in v38
+- **Timed actions** (account right-click menu → "Timed actions…"): per account, a list of steps (click, type text, press a key, wait, wait for something, go to an address on the same site, scroll) run at a chosen time (daily, chosen days, or once). Build the steps by hand or press **Record** and use the page normally; passwords, one-time codes and card boxes are never recorded.
+- Input is real mouse/keyboard input from the app, not injected page scripts. Elements are found again by label/text/name each run; a step that can't find its element stops the run with a message.
+- Run log (last 20), **Run now / Test**, **Stop**, 5-minute-style safety limits (max 60 steps, overall time cap).
+- Settings → Timed actions: show/hide the account while running, notifications (failures/always/never), open closed accounts automatically, pause if missed, catch-up window (default 10 min), keep the computer awake.
+- Limits: `<select>` dropdowns and iframes are not supported; a form with no submit button won't submit on Enter; a hidden account may miss a leading key press before any click.
+
+## Added in v39
+- **Fix:** the Resources page in Settings (and the RAM/CPU readout button that opens it) did nothing in v38, because a shared helper had been moved out of its reach. Fixed, and a test now draws every Settings page.
+- **Alarm & highlight** now starts on "No time".
+- **Settings → Appearance → Selected account:** choose how the viewed account is marked: fill + edge bar + bold (as before), fill only, edge bar only, outline, or bold name only.
+- **Account list:** rows keep their size and the list scrolls when there are many accounts, instead of squashing them.
+
+## Added in v40
+- **Selected account** (Settings → Appearance) is now a set of tick boxes: filled background, bar on the left or right edge, outline, bold name, name in the accent colour, underlined name, dot or arrow before the name, ring around the picture. Tick any mix. The default is the old look (fill, left bar, bold).
+- **Timed actions, "If the app was not running at the time"** has a new choice, "Just run it, however late".
+- **Schedule:** no tick box. "Add a schedule" then Save turns it on; "Delete the schedule" takes it off (the steps stay). A small clock at the top left of an account's picture shows a timed action is on; it pulses while running.
+- **Recording** now lists the last steps live in the bar at the top of the accounts panel.
+- **Pick steps…** records without the website getting any input: your clicks are caught by the app and become steps. "Add text" and "Add key" in the bar add typing and key presses. (Mouse movement and scrolling still reach the page.)
+- The dialog explains the "While it runs" choices.
+
+## Added in v41 (and v42, which only fixes an out-of-date test)
+- **Alarm & highlight:** a "Recent colours" row under the standard colours holds the non-standard colours you used lately (newest first, up to 8).
+- **Timed actions dialog:** opens on Schedule "Once" (set a time to turn it on; "No schedule" takes it away). One **Record steps…** button, with a tick box "Do not send my clicks and typing to the website while recording" that is ticked by default.
+- Recording only changes a draft: when you press Stop the dialog comes back with your schedule as you left it and the new steps added. **Save** sets everything; **Cancel** (or Discard in the recording bar) sets nothing. (Run now and Test still save first, because they run what is saved.)
+- Removed the separate "Pick steps" button (it is now the tick box).
+
+## Added in v43
+- **Once:** a "Once" timed action loses its time after it runs (or is missed), which removes the clock icon. The steps and the account's recent runs stay. Run now / Test do not remove it.
+- **Record** closes the dialog immediately ("Starting the recording…"); if it can't start, the dialog comes back with your draft.
+- **Recording without input to the website:** clicks, typed text and keys (Enter, Tab, arrows) are all recorded, and the website receives none of them, so text never appears in the box. Typing into a password-type box is not recorded.
+- **Pasting a time** into the Timed actions window (when the cursor is not in a text box) sets the time ("9:15 pm", "at 9am", "21:30").
+- **Settings → Timed actions → Timed action log:** what ran since the app started (scheduled, run now, test, missed). Memory only; cleared when the app closes; "Clear log" button.
+- **Selected account:** two new styles: filled on the left half or the right half only, split by a 45° divider through the middle of the row.
+- Several actions set for the same time run one after another (in account order), not together.
+
+## Added in v44
+- **Spelling** (page right-click menu on a misspelt word) is now the last item, below a divider.
+- **Timed actions run at the same time** for different accounts (up to 4 together; more wait their turn). Runs that are *shown* (account on screen while it runs) take turns, because only one account can be on screen.
+- **Settings → Timed actions → Start delay** (default 30 seconds): scheduled runs wait this long after their time. Run now / Test start at once.
+- **Timed actions window:** a **Clear time** button (Save then removes the schedule and keeps the steps), a **Today** button beside the date, and **Copy steps from…** another account's timed action (added to the end of this list; Save keeps them).
+
+## Added in v45
+- **If a timed action fails** (Settings → Timed actions): *Refresh and try again once* is the default; also *Do not try again* or *twice*. A retry loads the page address saved with the action (or reloads the page if none) and runs the steps again from the start. The run log notes it. "Only try again if nothing has been sent yet" (on by default) skips the retry when the failed run had already pressed Enter or clicked after typing.
+- **Page address:** the Timed actions window saves the page the account is on when it is opened (shown with "Use this page" and "Clear"). Recording does not change it.
+- **Pasting an AM time** for today when that time has already passed sets the date to tomorrow.
+- **Half-filled selected row:** one side is the accent colour (stronger), the other side is the account's own highlight colour (or the pale accent if it has none).
+
+## Added in v46
+- **Settings reorganised into eight pages:** General (new tabs, search engine, tabs and windows, downloads), Spelling and words, Timed actions, Privacy and sign-in (history, saved passwords, the sign-in check), Appearance (mode, theme, accent, custom themes, reset), Layout and accounts (density, selected-account styles, corners, text size, motion), Memory and speed (was Resources) and Help (about, planned, status guide). Settings search finds each setting on its new page. The old names (About, Status guide, Diagnostics) still open the right page.
+- **Accent side of the two-halves row** is selectable (Layout and accounts): swatches, a custom colour, or "Use the app accent".
+
+## Added in v47
+- **The saved page is loaded before a timed action runs.** No setting. If the account is on a different page from the one saved with the action (the `#` part and a trailing `/` don't count; path and query do), the saved page is loaded once, the run waits for it, pauses about 1.5 s, and the run message says "Loaded the saved page first". If it can't load, the run stops with a clear message. This applies to scheduled runs, Run now and Test, and only to the account's own website.
+- **Fix: the saved page address was not being kept when you pressed Save**, so "refresh and try again" had nothing to load. It is kept now.
+- **Failure diagnosis.** When the Timed actions window opens, a small survey of the dialogs on the page is saved (names, up to 160 characters of text, up to 8 button names; never the page's HTML). When a run fails, the page is surveyed again and the message says what is new, what covered the target and the dialog's buttons, e.g. "New: dialog ‘Upgrade to keep chatting’ (‘You hit your 5-hour message limit…’). It was covering ‘Write your prompt’. Buttons: Upgrade, Close." Shown in the run log and the account's recent runs.
+- **Skip this step if it isn't there** on Click, Wait for and Type (with a box named). Waits 3 s (or the step's own time), then carries on if the element is missing or covered. Stop still stops.
+- **Close any dialog** step: up to 3 passes; clicks a Close / Dismiss / No thanks / Not now / Maybe later / Got it / × button of a dialog, or presses Escape if it has none. Never fails.
+- **Usage limits**: if the page shows a limit message, the failure says "Limit reached: …" and the run is not retried (trying again can't help). Nothing is rescheduled.
+
+## Added in v48
+- **Screenshots of a failed timed action.** Settings > Timed actions > "Keep screenshots of a timed action that fails" (on by default). The run takes a small picture of the page at the start and after every step, including the step that failed. If the run works they are thrown away; if it fails they are kept, in memory only (never saved), for the last 10 failed runs. A hidden account is woken for a moment for each picture (a hidden page's picture would otherwise be an old one). Open them with the **Screenshots** button beside a failed run, in Settings > Timed actions > log or in the account's Recent runs. Previous / Next (or the arrow keys), and **Save all as a web page** writes one .html file with every picture and the failure message inside.
+- **Double-click to correct a word.** Double-click a misspelled word in a text box and it becomes the first suggestion. Words spelled right, or with no suggestion, are left alone. Ctrl+Z undoes it, and a short message names the change. Settings > Spelling and words > "Double-click to correct a word" (on by default).
+- **Spelling corrections log.** Every word you correct with the right-click menu, the hover list or a double-click is recorded: date and time, the misspelt word, what it became, how, and the account. Kept on this computer (up to 1,000). Settings > Spelling and words > Spelling corrections: **Export as CSV** (opens in Excel; cells starting with = + - @ are made safe) and **Clear log**.
+- The failure message now says "It was covering ‘<the thing the step wanted>’" (v47 named the dialog by mistake), and a limit dialog's text is not repeated.
+- The Recent runs message limit went from 300 to 600 characters so the diagnosis fits.
+
+## Added in v49
+- **Recent runs now sits under the Clear / Test / Run now / Cancel / Save buttons** in the Timed actions window.
+- **Page address warning.** Under the Page address the window says plainly when the saved page is not the page the account is on now: a different page ("it will load the saved page first"), a different website ("it will not be loaded, the run will use the page the account is on"), nothing saved, or a quiet "Matches". It is checked when the window opens and every 2 seconds while it is open, and Use this page clears it.
+
+## Added in v50
+- **The clock icon on an account is now a button.** Click it (or press Enter / Space on it) to select the account and go to the page its timed action runs on. Nothing is loaded if the account is already on that page (the `#` part and a trailing `/` don't count), or if the saved page is on a different website from the one the account is on; a short message says which.
+
+## Added in v51
+- **Alarm and Highlight are now two entries and two windows** in an account's right-click menu. **Alarm…** has the time (No time / In / At), the sound and Reuse; **Clear alarm** removes only the time. **Highlight…** has the colour, the recent colours and a tick box **Remove the highlight when the alarm goes off** (on, as before); **Clear highlight** removes only the colour. Each window leaves the other half as it is. Unticked, the highlight stays after the alarm has been dealt with, until you clear it. With no alarm time the highlight always stays until cleared (the tick box is greyed).
+- Setting a colour that is already on the account no longer moves it in Recent colours.
+- **Open closed accounts** (the button left of Back) now opens an account that has a timed action on the page that action was saved on, instead of its last page. Only for that button, and only when the saved page is on the same website the account would have opened on.
+
+## Added in v53
+
+- **Save page as a note:** a button beside the address bar. It asks for a name and saves a note linked to the page you are on. When that page already has a note, the button becomes Hide note (and Unhide note when it is hidden).
+- **Hidden notes:** each note in the hover window has a Hide button; the window says how many are hidden. The Notes tab has an "Include hidden notes" toggle, and hidden notes show dimmed with an Unhide button.
+- **State change (right-click an account > State change…):** separate from Timed actions. Watch for an element (words on it, or a selector such as `#banner`) to appear, disappear or change, then run the account's timed action steps, show a message, ring the alarm and/or highlight the account. The page is checked every 2 s while the account is open; what is there when you save is the baseline; it fires at most once a minute and switches itself off unless "Keep watching" is ticked. It never opens closed accounts.
+- **Copied time:** copy text with a time in it while the app is in front and a card offers "Open Timed actions" with that time filled in (a time already past today goes to tomorrow). The text is only checked, never kept. Settings > Timed actions can turn it off.
+- **Alarm hidden from the account menu** unless Settings > Timed actions > "Show Alarm in the account menu" is on.
+- **Timed actions window:** Steps and While it runs are on the right, divided from the schedule by a line.
+
+## Added in v52
+- **Hover notes window with many notes.** The window now always lies completely inside the app window (it used to hang a few pixels over the bottom edge when it was tall), the room for its scrollbar is always reserved (so the text no longer re-wraps, and the height jump, when the scrollbar appears or goes), and a position or size that has not changed is not applied again. The tallest it can be is slightly shorter than before.
+- **"+" and Ctrl+T always open a fresh tab on the home page.** They no longer bring back a closed tab of the same website first. Typing a site's address (search box, address) still brings a closed tab back with its accounts.

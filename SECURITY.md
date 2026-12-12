@@ -96,3 +96,7 @@ Windows account, can still ask Windows to decrypt the file directly. Hello stops
 - The operating system must verify the person on every view (Windows Hello, or Touch ID on macOS). The "unlocked for a while" window used for filling does not count. If no check is available, or it fails, the answer is no.
 - The password is shown for 15 seconds, then wiped. It is also wiped when the panel changes tab, loses focus, or the vault locks. At most 6 views per minute.
 - Download links: the full address is held in memory only. The saved history keeps the address without query, fragment or credentials.
+
+**Developer console.** F12 / Ctrl+Shift+I opens Chromium's developer tools for the page in front, in a separate window. Anything typed
+in its Console runs inside that page, with that account's signed-in session, exactly as it would in any browser's console. Only paste
+code you trust. It does not reach the app's own windows or the password store.
