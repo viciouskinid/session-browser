@@ -56,7 +56,7 @@ test('v53: the watcher takes a baseline first, honours the cooldown, and never s
 test('v53: copied-time card checks only for a time, is on by default, and opens Timed actions with it', () => {
   const m = src('main.js'), u = src('ui/ui.js'), t = src('ui/taskdialog.js');
   assert.match(m, /Tasks\.timeIn\(t\)/); assert.match(m, /store\.data\.ui\.clipTime === false/); assert.ok(!/clipboard\.readText[^\n]*(log|store\.)/.test(m.split('function clipTick')[1].split('setInterval')[0]));
-  assert.match(u, /sb\.on\('clip:time'/); assert.match(u, /taskDialog\(s, null, p\.time\)/); assert.match(t, /function taskDialog\(s, recorded, prefillTime\)/);
+  assert.match(u, /sb\.on\('clip:time'/); assert.match(u, /taskDialog\(s, null, p\.time\)/); assert.match(t, /function taskDialog\(s, recorded, prefillTime(, prefillDate)?\)/);
   assert.match(src('preload.js'), /'clip:time'/);
   const s = mk(); s.setSettings({ clipTime: false }); assert.equal(s.data.ui.clipTime, false);
 });

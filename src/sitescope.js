@@ -9,7 +9,7 @@ const FAMILIES = [
   ['google.com', 'youtube.com', 'gstatic.com', 'googleusercontent.com', 'ggpht.com', 'googleapis.com', 'youtube-nocookie.com'],
   ['microsoft.com', 'live.com', 'office.com', 'office365.com', 'microsoftonline.com', 'outlook.com', 'sharepoint.com', 'msn.com', 'azure.com'],
   ['apple.com', 'icloud.com'],
-  ['claude.ai', 'anthropic.com'],
+  ['claude.ai', 'anthropic.com', 'claude.com'],
   ['facebook.com', 'fb.com', 'instagram.com', 'messenger.com']
 ];
 const AUTH_HOST = /(^|\.)(accounts\.google\.[a-z.]+|login\.microsoftonline\.com|login\.live\.com|appleid\.apple\.com|idmsa\.apple\.com|auth0\.com|okta\.com|oktapreview\.com|onelogin\.com|duosecurity\.com|id\.atlassian\.com|login\.salesforce\.com|accounts\.spotify\.com)$/i;

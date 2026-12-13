@@ -38,7 +38,7 @@ async function openTaskPage(id) {
 }
 let tkTimer = null;
 const unhook = () => { if (tkTimer) { clearInterval(tkTimer); tkTimer = null; } if (tkPaste) { document.removeEventListener('paste', tkPaste, true); tkPaste = null; } };
-function taskDialog(s, recorded, prefillTime) {
+function taskDialog(s, recorded, prefillTime, prefillDate) {
   const scrim = $('#scrim'), form = $('#dialog');
   if (!scrim.hidden) return;
   unhook(); const dr = tkDraft && tkDraft.id === s.id ? tkDraft : null; if (!dr) tkDraft = null;
@@ -77,11 +77,11 @@ function taskDialog(s, recorded, prefillTime) {
   // ---- Schedule
   // The schedule is on once it has a time and the dialog is saved. It starts as "Once"; "No schedule" takes it away (the steps stay).
   const d0 = dr ? dr.sched : null;
-  const kind = el('select', { 'aria-label': 'How often' }, ...[['once', 'Once'], ['daily', 'Every day'], ['days', 'Chosen days'], ['off', 'No schedule']].map(([v, t]) => el('option', { value: v, selected: (d0 ? d0.kind : sched0 ? sched0.kind : 'once') === v }, t)));
+  const kind = el('select', { 'aria-label': 'How often' }, ...[['once', 'Once'], ['daily', 'Every day'], ['days', 'Chosen days'], ['off', 'No schedule']].map(([v, t]) => el('option', { value: v, selected: (d0 ? d0.kind : prefillDate ? 'once' : sched0 ? sched0.kind : 'once') === v }, t)));
   const days = new Set(d0 ? d0.days : sched0 && sched0.days ? sched0.days : [1, 2, 3, 4, 5]);
   const dayBtns = Tasks.DAYS.map((d, i) => el('button', { type: 'button', class: 'chip', 'aria-pressed': String(days.has(i)), onclick: e => { if (days.has(i)) days.delete(i); else days.add(i); e.currentTarget.setAttribute('aria-pressed', String(days.has(i))); paintSched(); } }, d));
-  const dateIn = el('input', { type: 'date', 'aria-label': 'Date', value: d0 ? d0.date : sched0 && sched0.date ? sched0.date : (() => { if (!prefillTime) return Tasks.ymd(now); const [ph, pm] = prefillTime.split(':').map(Number), nd = new Date(now); return (ph * 60 + pm) <= (nd.getHours() * 60 + nd.getMinutes()) ? Tasks.ymd(now + 86400000) : Tasks.ymd(now); })() });
-  const timeIn = el('input', { type: 'time', 'aria-label': 'Time', value: d0 ? d0.time : sched0 ? sched0.time : (prefillTime || '') });
+  const dateIn = el('input', { type: 'date', 'aria-label': 'Date', value: d0 ? d0.date : prefillDate ? prefillDate : sched0 && sched0.date ? sched0.date : (() => { if (!prefillTime) return Tasks.ymd(now); const [ph, pm] = prefillTime.split(':').map(Number), nd = new Date(now); return (ph * 60 + pm) <= (nd.getHours() * 60 + nd.getMinutes()) ? Tasks.ymd(now + 86400000) : Tasks.ymd(now); })() });
+  const timeIn = el('input', { type: 'time', 'aria-label': 'Time', value: d0 ? d0.time : prefillTime ? prefillTime : sched0 ? sched0.time : '' });
   const when = el('div', { class: 'shint', role: 'status' });
   const clearTime = el('button', { type: 'button', class: 'btn', title: 'Take the time away. The schedule is removed when you Save; the steps stay.', onclick: () => { timeIn.value = ''; paintSched(); timeIn.focus(); } }, 'Clear time');
   const todayBtn = el('button', { type: 'button', class: 'btn', title: 'Set the date to today', onclick: () => { dateIn.value = Tasks.ymd(Date.now()); paintSched(); } }, 'Today');

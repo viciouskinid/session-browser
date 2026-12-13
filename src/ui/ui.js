@@ -98,6 +98,7 @@ function renderTabs() {
       const sel = ws.id === S.activeWorkspaceId;
       return el('div', { class: 'tab', role: 'tab', 'aria-selected': String(sel), tabindex: 0, draggable: 'true', title: `${siteName(ws)}\n${ws.startUrl}`,
         onclick: () => call('ws:select', ws.id),
+        oncontextmenu: e => { e.preventDefault(); call('ctx:site', ws.id); },
         ondragstart: e => { dragId = ws.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ws.id); e.currentTarget.classList.add('dragging'); },
         ondragend: e => { dragId = null; e.currentTarget.classList.remove('dragging'); clearDropMarks(); },
         ondragover: e => {
@@ -601,7 +602,13 @@ window.addEventListener('keydown', e => {
 });
 sb.on('state', s => { S = s; render(); });
 sb.on('notice', toast);
-sb.on('ctx', ({ action, id, steps }) => {
+sb.on('ctx', async ({ action, id, steps }) => {
+  if (action === 'starturl') {   // a website tab, not an account
+    const ws = S && S.workspaces.find(x => x.id === id); if (!ws) return;
+    const v = await ask({ title: 'Change start address', confirm: 'Save', body: 'The address this website tab starts on. Notes and links must be on the same website as this address.', fields: [{ name: 'url', label: 'Address', value: ws.startUrl === 'about:blank' ? '' : ws.startUrl }] });
+    if (v) { const r = await call('ws:starturl', id, v.url); if (r && r.ok) toast('Start address changed.'); }
+    return;
+  }
   const s = S && S.sessions.find(x => x.id === id); if (!s) return;
   if (action === 'rename') renameSession(s); else if (action === 'remove') removeSession(s); else if (action === 'alarm') alarmDialog(s); else if (action === 'highlight') highlightDialog(s); else if (action === 'watch') watchDialog(s); else if (action === 'tasks') taskDialog(s, Array.isArray(steps) ? steps : null);
 });
@@ -706,7 +713,22 @@ sb.on('clip:time', p => {
   const hide = () => { card.hidden = true; clearTimeout(clipTimer); };
   const s = S.sessions && S.sessions.find(x => x.id === p.id); if (!s) return;
   const h12 = typeof Alarm !== 'undefined' && Alarm.use12h ? Alarm.use12h() : false;
-  const [hh, mm] = p.time.split(':').map(Number), shown = h12 ? `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}` : p.time;
+  const showTime = tm => { const [hh, mm] = tm.split(':').map(Number); return h12 ? `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}` : tm; };
+  if (p.date) {   // v56: a date was copied
+    const when = `${Tasks.fmtDate(p.date)}${p.at ? ', ' + showTime(p.at) : ''}`;
+    if (p.hasTask && p.at) {
+      fill(card, el('span', { class: 'ctx' }, `Date found: ${when}. Update the timed action for ${s.label} to run then${p.url ? ' on this page' : ''}?`),
+        el('button', { type: 'button', class: 'btn primary', onclick: async () => { hide(); const r = await call('task:when', s.id, { date: p.date, time: p.at, url: p.url }); if (r && r.ok) toast(`Timed action set for ${when}.`); } }, 'Update'),
+        el('button', { type: 'button', class: 'btn', onclick: () => { hide(); taskDialog(s, null, p.at, p.date); } }, 'Edit…'),
+        el('button', { type: 'button', class: 'btn', 'aria-label': 'Dismiss', onclick: hide }, '×'));
+    } else {
+      fill(card, el('span', { class: 'ctx' }, `Date found: ${when}. Set a timed action for ${s.label}?`),
+        el('button', { type: 'button', class: 'btn primary', onclick: () => { hide(); taskDialog(s, null, p.at || undefined, p.date); } }, 'Open Timed actions'),
+        el('button', { type: 'button', class: 'btn', 'aria-label': 'Dismiss', onclick: hide }, '×'));
+    }
+    card.hidden = false; clearTimeout(clipTimer); clipTimer = setTimeout(hide, 12000); return;
+  }
+  const shown = showTime(p.time);
   fill(card, el('span', { class: 'ctx' }, `Time found: ${shown}. Set a timed action for ${s.label}?`),
     el('button', { type: 'button', class: 'btn primary', onclick: () => { hide(); taskDialog(s, null, p.time); } }, 'Open Timed actions'),
     el('button', { type: 'button', class: 'btn', 'aria-label': 'Dismiss', onclick: hide }, '×'));

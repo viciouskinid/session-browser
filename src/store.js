@@ -350,6 +350,8 @@ class Store {
     const width = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null; };
     if (patch.sidebarWidth !== undefined && width(patch.sidebarWidth, 180, 460) !== null) ui.sidebarWidth = width(patch.sidebarWidth, 180, 460);
     if (patch.panelWidth !== undefined && width(patch.panelWidth, 260, 760) !== null) ui.panelWidth = width(patch.panelWidth, 260, 760);
+    if (patch.devWidth !== undefined && width(patch.devWidth, 360, 1000) !== null) ui.devWidth = width(patch.devWidth, 360, 1000);
+    if (patch.devDock !== undefined && ['dock', 'window'].includes(patch.devDock)) ui.devDock = patch.devDock;   // v55: the developer console opens in the side dock (default) or in its own window
     if (patch.notesAllWidth !== undefined && width(patch.notesAllWidth, 240, 900) !== null) ui.notesAllWidth = width(patch.notesAllWidth, 240, 900);
     if (patch.homeUrl !== undefined) ui.homeUrl = String(patch.homeUrl).trim();
     if (typeof patch.saveHistory === 'boolean') ui.saveHistory = patch.saveHistory;

@@ -196,6 +196,26 @@
     else if ((m = /(?:^|[^\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])/.exec(t))) { h = +m[1]; mi = m[2]; }
     return h === null || h === undefined ? null : pad(h) + ':' + mi;
   }
+  // A date found in copied text, as 'YYYY-MM-DD', or null (v56). Day first for 14/12/2026 (not 12/14); "14 Dec", "Mon 14th December 2026", "December 14, 2026",
+  // 2026-12-14, "today" and "tomorrow". With no year it is the next time that day comes round. Impossible dates (30 Feb) are not dates.
+  const MON = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+  const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  function dateIn(text, now = Date.now()) {
+    const t = String(text || ''), y0 = new Date(now).getFullYear(), todayKey = ymd(now);
+    const mk = (y, m, d) => { const dt = new Date(y, m - 1, d); return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d ? ymd(dt.getTime()) : null; };
+    const fill = (m, d, y) => { if (y !== undefined && y !== null && y !== '') { y = +y; return mk(y < 100 ? 2000 + y : y, m, d); } const r = mk(y0, m, d); return r && r < todayKey ? mk(y0 + 1, m, d) : r; };
+    let m;
+    if ((m = /(?:^|[^\d])(\d{4})-(\d{2})-(\d{2})(?!\d)/.exec(t))) return mk(+m[1], +m[2], +m[3]);
+    if ((m = new RegExp('(?:^|[^\\d])(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + MON + '\\b\\.?(?:,?\\s+(\\d{4}))?', 'i').exec(t))) return fill(MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()) + 1, +m[1], m[3]);
+    if ((m = new RegExp('\\b' + MON + '\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4}))?', 'i').exec(t))) return fill(MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()) + 1, +m[2], m[3]);
+    if ((m = /(?:^|[^\d/.:-])(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?(?![\d:/])/.exec(t))) return fill(+m[2], +m[1], m[3]);
+    if ((m = /(?:^|[^\d/.:-])(\d{1,2})[.-](\d{1,2})[.-](\d{2}|\d{4})(?![\d:])/.exec(t))) return fill(+m[2], +m[1], m[3]);
+    if (/\btomorrow\b/i.test(t)) return ymd(now + 86400000);
+    if (/\btoday\b/i.test(t)) return todayKey;
+    return null;
+  }
+  // "Mon 14 Dec 2026", for the card.
+  function fmtDate(key) { const m = YMD.exec(key || ''); if (!m) return ''; return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); }
   // Could the run have already SENT something before the step that failed (an Enter, or a click after text was typed)? If not, starting again from the top is safe.
   function retrySafe(steps, failIndex) {
     let typed = false;
@@ -260,5 +280,5 @@
   }
 
   return { normalizeBase, diagnose, TYPES, KEYS, TAGS, DAYS, MAX_STEPS, MAX_TEXT, MAX_WAIT, MAX_TIMEOUT, DEFAULT_TIMEOUT, MAX_RUN_MS, LOG_KEEP, normalizeLoc, normalizeStep, normalizeTask, normalizeSchedule, normalizeLog, check,
-    describe, locName, locKind, keyLabel, keyEvents, siteOf, sameSite, samePage, scheduledAt, nextAt, arm, due, fmtTime, dayWord, describeSchedule, ymd, hm, pushLog, describeRun, timeIn, retrySafe, tomorrow, pad };
+    describe, locName, locKind, keyLabel, keyEvents, siteOf, sameSite, samePage, scheduledAt, nextAt, arm, due, fmtTime, dayWord, describeSchedule, ymd, hm, pushLog, describeRun, timeIn, dateIn, fmtDate, retrySafe, tomorrow, pad };
 });

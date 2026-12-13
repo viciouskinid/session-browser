@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:">
+<title>Developer console</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="devrail.css">
+</head>
+<body>
+  <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the developer console" tabindex="0" title="Drag to resize"></div>
+  <div id="panels" role="toolbar" aria-label="Developer console panels" aria-orientation="vertical"></div>
+  <div id="tools" role="toolbar" aria-label="Developer console tools" aria-orientation="vertical"></div>
+  <div id="foot">
+    <button type="button" id="undock" class="ib" aria-label="Undock into its own window" title="Undock into its own window"></button>
+    <button type="button" id="close" class="ib" aria-label="Close the developer console" title="Close (F12)"></button>
+  </div>
+  <script src="appearance.js"></script>
+  <script src="devrail.js"></script>
+</body>
+</html>

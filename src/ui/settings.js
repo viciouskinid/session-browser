@@ -36,7 +36,7 @@ function openSettings(cat) {
   const takeBy = (kids, test) => kids.filter(k => test(sidOf(k)));
   const page = (title, intro, kids) => fill(content, el('h4', {}, title), intro ? el('p', { class: 'shint' }, intro) : null, ...kids);
   function drawGeneralPage() { const k = capture(drawGeneral); window.tkLogRefresh = null;
-    page('General', 'How new tabs start, how the address bar searches, new windows from pages, and downloads.', takeIds(k, ['home', 'engine', 'sameSiteOpen', 'peakSpeed', 'downloadDir'])); }
+    page('General', 'How new tabs start, how the address bar searches, new windows from pages, and downloads.', takeIds(k, ['home', 'engine', 'sameSiteOpen', 'devDock', 'peakSpeed', 'downloadDir'])); }
   function drawSpellingPage() { const k = capture(drawGeneral); window.tkLogRefresh = null;
     page('Spelling and words', 'Red underlines, suggestions, your own words, and looking words up.', takeIds(k, ['spellLanguage', 'customWords', 'hoverSpell', 'dblSpell', 'spellLog', 'synonymLookup', 'dictionarySource'])); }
   function drawTasksPage() { const k = capture(drawGeneral);
@@ -83,6 +83,10 @@ function openSettings(cat) {
     const ssSel = el('select', { 'aria-label': 'When a page opens a new window on the same website' },
       ...[['ask', 'Ask me each time (a balloon)'], ['here', 'Open it in this account'], ['tab', 'Open it in a new tab']].map(([v, t]) => el('option', { value: v, selected: (ui().sameSiteOpen || 'ask') === v }, t)));
     ssSel.onchange = () => save({ sameSiteOpen: ssSel.value });
+    // Developer console (F12): docked beside the page with an icon column, or in a window of its own.
+    const devSel = el('select', { 'aria-label': 'Developer console opens' },
+      ...[['dock', 'Docked beside the page, with icons'], ['window', 'In its own window']].map(([v, t]) => el('option', { value: v, selected: (ui().devDock || 'dock') === v }, t)));
+    devSel.onchange = () => save({ devDock: devSel.value });
     // Dictionary for the right-click Define and Synonyms (see lookup.js, lookupDefinition and lookupSynonyms in main.js). Greyed out while word lookup is off.
     const synCur = Lookup.valid(ui().dictionarySource) ? ui().dictionarySource : Lookup.DEFAULT_ID;
     const synSel = el('select', { 'aria-label': 'Dictionary', disabled: ui().synonymLookup === false },
@@ -122,6 +126,8 @@ function openSettings(cat) {
         engSel, customRow, engNote),
       el('div', { class: 'sfield', 'data-sid': 'sameSiteOpen' }, el('label', { class: 'slabel' }, 'New windows opened by a page on the same website'),
         el('div', { class: 'shint' }, 'Links that open a new window on the website you are already on. Other websites always open in a new tab.'), ssSel),
+      el('div', { class: 'sfield', 'data-sid': 'devDock' }, el('label', { class: 'slabel' }, 'Developer console (F12)'),
+        el('div', { class: 'shint' }, 'Docked: it sits beside the page with an icon for each panel, and has an Undock button. Press F12 again to close it.'), devSel),
       el('div', { class: 'sfield', 'data-sid': 'spellLanguage' }, el('label', { class: 'slabel' }, 'Spelling language'),
         el('div', { class: 'shint' }, 'Used for red underlines and the Spelling suggestions in the right-click menu. The dictionary is downloaded the first time it is used.'),
         spellSel, spellNote),
@@ -171,7 +177,7 @@ function openSettings(cat) {
       radio('taskRetry', 'If a timed action fails', 'Load the page address saved with the action (or reload the page if none is saved) and run the steps again from the start.',
         [['0', 'Do not try again'], ['1', 'Refresh and try again once'], ['2', 'Refresh and try again twice']], String([0, 2].includes(ui().taskRetry) ? ui().taskRetry : 1), async v => { await save({ taskRetry: Number(v) }); redraw(); }),
       check({ class: 'sfield', 'data-sid': 'taskRetrySafe' }, 'taskRetrySafe', 'Only try again if nothing has been sent yet', 'Skips the retry when the failed run had already pressed Enter or clicked after typing, so a message is not sent twice.', ui().taskRetrySafe !== false),
-      check({ class: 'sfield', 'data-sid': 'taskClipTime' }, 'clipTime', 'Offer to set a timed action when I copy a time', 'On by default: copy text with a time in it (such as 5:10 PM) and a small card offers to open Timed actions with that time filled in. The copied text is only checked for a time; it is not kept.', ui().clipTime !== false),
+      check({ class: 'sfield', 'data-sid': 'taskClipTime' }, 'clipTime', 'Offer to set a timed action when I copy a time or date', 'On by default: copy text with a time (such as 5:10 PM) or a date (such as 14 Dec) in it and a small card offers to set a timed action. If the account already has one, it can be moved to that date and time on the page in front. The copied text is only checked; it is not kept.', ui().clipTime !== false),
       check({ class: 'sfield', 'data-sid': 'taskAlarmMenu' }, 'showAlarmMenu', 'Show Alarm in the account menu', 'Off by default: the right-click menu of an account has Highlight but not the Alarm… and Clear alarm entries. Alarms that are already set still ring.', ui().showAlarmMenu === true),
       check({ class: 'sfield', 'data-sid': 'taskShots' }, 'taskShots', 'Keep screenshots of a timed action that fails', 'Takes a small picture of the page at the start and after every step. They are thrown away if the run works, and kept (in memory only, for the last 10 failed runs) if it fails. Open them from the run log with Screenshots.', ui().taskShots !== false),
       check({ class: 'sfield', 'data-sid': 'taskKeepAwake' }, 'taskKeepAwake', 'Keep the computer awake while timed actions are scheduled', 'Stops the computer going to sleep (the screen can still turn off) while at least one account has a schedule switched on. Off by default. Nothing runs while the computer sleeps or the app is closed.', ui().taskKeepAwake === true),

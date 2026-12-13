@@ -36,7 +36,7 @@ const winIcon = () => (fs.existsSync(APP_ICON) ? APP_ICON : undefined);   // the
 const TOP_H = 88;   // 42px tab strip + 46px toolbar
 // Panel widths: the accounts list (left), the docked panel (right) and the all-notes window. Dragged by their edges; kept in Settings data.
 const uiW = (key, lo, hi, d) => { const n = Number(store && store.data.ui[key]); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : d; };
-const sidebarW = () => uiW('sidebarWidth', 180, 460, 240), panelW = () => uiW('panelWidth', 260, 760, 320);
+const sidebarW = () => uiW('sidebarWidth', 180, 460, 240), panelW = () => uiW('panelWidth', 260, 760, 320), devW = () => uiW('devWidth', 360, 1000, 560);
 // --- Appearance. The chosen theme (built in or custom) is turned into semantic tokens once, here, and the result is sent to
 // every page (main UI, side panel, top-right box). The window buttons use the same tokens. Websites follow too: the page's
 // "auto" appearance (prefers-color-scheme) is made to match the app, so an auto site is light under a light theme and dark
@@ -69,6 +69,10 @@ function applyTitleBarTheme() {
 const ALLOWED_PERMS = ['fullscreen', 'clipboard-sanitized-write'];
 let win, store, downloads, vault, modalOpen = false, quitting = false, pushQueued = false;
 let panelTab = 'downloads';   // which tab the docked side panel shows: downloads | passwords | sessions
+const devdock = require('./devdock');
+let dev = null;   // the docked developer console (v55): { rail, host, sid, wc, timer, ok, last }
+const DEV_RAIL = 44;
+const rightW = () => panelOpen ? panelW() : dev ? devW() : 0;   // width the page gives up on its right: the side panel or the developer console
 let panel = null, panelOpen = false;   // the docked Downloads panel (its own native view, to the right of the page)
 const icons = new Map();      // workspaceId -> { url, data } favicon as a data: URL, in memory only
 const views = new Map();       // sessionId -> WebContentsView (one isolated partition each)
@@ -220,7 +224,7 @@ function setDefaultAddress(ws, url) {
 function layout() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
-  const sbw = sidebarOpen() ? sidebarW() : 0, dlw = panelOpen ? panelW() : 0;
+  const sbw = sidebarOpen() ? sidebarW() : 0, dlw = rightW();
   const bounds = { x: sbw, y: TOP_H, width: Math.max(0, w - sbw - dlw), height: Math.max(0, h - TOP_H) };
   const cur = currentSession();
   for (const [id, v] of views) {
@@ -230,6 +234,11 @@ function layout() {
   if (panel) {
     panel.setBounds({ x: Math.max(0, w - panelW()), y: TOP_H, width: panelW(), height: Math.max(0, h - TOP_H) });
     panel.setVisible(panelOpen && !modalOpen);
+  }
+  if (dev) {
+    const x = Math.max(0, w - devW()), ph = Math.max(0, h - TOP_H);
+    dev.rail.setBounds({ x, y: TOP_H, width: DEV_RAIL, height: ph }); dev.rail.setVisible(!modalOpen);
+    if (dev.host) { dev.host.setBounds({ x: x + DEV_RAIL, y: TOP_H, width: Math.max(0, devW() - DEV_RAIL), height: ph }); dev.host.setVisible(!modalOpen); }
   }
   if (notesFor && (modalOpen || !store.session(notesFor))) hideNotes(); else layoutNotes();
   if (findFor && (modalOpen || !currentSession() || currentSession().id !== findFor)) hideFind(); else layoutFind();
@@ -520,7 +529,7 @@ function setSideTab(tab) {
   push();
 }
 // A panel edge is being dragged (live: not saved yet) or was let go (commit: saved).
-const WIDTH_LIMITS = { sidebarWidth: [180, 460], panelWidth: [260, 760] };
+const WIDTH_LIMITS = { sidebarWidth: [180, 460], panelWidth: [260, 760], devWidth: [360, 1000] };
 function setWidth(key, wd, commit) {
   const lim = WIDTH_LIMITS[key], n = Math.round(Number(wd));
   if (!lim || !Number.isFinite(n) || !store) return;
@@ -549,7 +558,7 @@ function wireAllNotesIpc() {
 let findReady = false, findPending = null, findView = null, findFor = null, findWc = null, findOnFound = null, findText = '', findLast = { text: '', mc: false };
 function layoutFind() {
   if (!findView || !win || win.isDestroyed() || !findFor) return;
-  const [w] = win.getContentSize(), right = w - (panelOpen ? panelW() : 0) - 12, width = Math.min(380, Math.max(280, right - 260));
+  const [w] = win.getContentSize(), right = w - rightW() - 12, width = Math.min(380, Math.max(280, right - 260));
   findView.setBounds({ x: Math.max(0, right - width) - SHADOW, y: TOP_H + 8 - SHADOW, width: width + 2 * SHADOW, height: 46 + 2 * SHADOW });
 }
 function showFind() {
@@ -616,6 +625,7 @@ function createPanel() {
   wc.loadFile(path.join(__dirname, 'ui', 'downloads.html'));
 }
 function showPanel(tab) {
+  if (dev) closeDevDock();   // the side panel and the developer console share the same strip
   if (!panel) createPanel();
   if (['downloads', 'passwords', 'sessions'].includes(tab)) panelTab = tab;
   downloads.checkFiles(); panelOpen = true; layout(); push(); sendDownloads();
@@ -674,16 +684,27 @@ function accountMenu(id) {
 // --- Copied time (v53). While the app is in front, the clipboard text is checked for a time (only checked: it is never stored or logged). A new
 // text with a time in it makes the card in the window offer to open Timed actions with that time. The same text is not offered twice in a row.
 let clipLast = null;
-function clipTick() {
+let clipBusy = false;
+async function clipTick() {
+  if (clipBusy) return;
   if (!store || !win || win.isDestroyed() || !win.isFocused() || store.data.ui.clipTime === false) return;
-  let t = ''; try { t = clipboard.readText() || ''; } catch { return; }
-  if (t === clipLast) return; clipLast = t;
+  // In Electron 45 the main process's clipboard.readText() returns a Promise, so it is awaited (this is also fine where it is plain text).
+  let t = ''; clipBusy = true; try { t = (await clipboard.readText()) || ''; } catch { return; } finally { clipBusy = false; }
+  if (typeof t !== 'string' || t === clipLast) return; clipLast = t;
   if (!t || t.length > 500) return;
-  const time = Tasks.timeIn(t); if (!time) return;
+  const time = Tasks.timeIn(t), date = Tasks.dateIn(t); if (!time && !date) return;
   const cur = currentSession(); if (!cur || cur.status !== 'assigned') return;
-  try { win.webContents.send('clip:time', { time, id: cur.id }); } catch { /* the window is going */ }
+  // A date (v56): offer to move the account's timed action to it, on the page in front. With no time in the text, the action's own time is kept.
+  const p = { id: cur.id, time };
+  if (date) {
+    const at = time || (cur.task && cur.task.schedule && cur.task.schedule.time) || null;
+    const [hh, mm] = at ? at.split(':').map(Number) : [0, 0], [y, mo, d] = date.split('-').map(Number);
+    if (at && new Date(y, mo - 1, d, hh, mm).getTime() <= Date.now()) { if (!time) return; }   // already past: a date alone is not offered; a copied time still is
+    else { const v = views.get(cur.id), u = v && !v.webContents.isDestroyed() ? v.webContents.getURL() : ''; Object.assign(p, { date, at, url: /^https?:\/\//i.test(u) ? u : null, hasTask: !!(cur.task && cur.task.steps && cur.task.steps.length) }); }
+  }
+  try { win.webContents.send('clip:time', p); } catch { /* the window is going */ }
 }
-try { clipLast = clipboard.readText() || ''; } catch { clipLast = ''; }   // what was already copied when the app started is not offered
+Promise.resolve().then(() => clipboard.readText()).then(t => { if (typeof t === 'string' && clipLast === null) clipLast = t; }).catch(() => { if (clipLast === null) clipLast = ''; });   // what was already copied when the app started is not offered
 setInterval(clipTick, 1200).unref?.();
 
 // --- State change watch (v53). Every 2 s the page of each loaded account with a watch is asked whether its element is there. The first answer is the
@@ -1079,6 +1100,7 @@ function push() {
     const snap = snapshot();
     win.webContents.send('state', snap);
     if (panel && !panel.webContents.isDestroyed()) panel.webContents.send('state', snap);
+    if (dev && !dev.rail.webContents.isDestroyed()) dev.rail.webContents.send('state', snap);
   });
 }
 
@@ -2351,10 +2373,61 @@ ipcMain.on('pm:focus', e => {   // a username or password box was focused: offer
 });
 // Developer console: Chromium's own tools for the page in front (F12 or Ctrl+Shift+I), in a window of its own. Run JavaScript on the page from its Console tab.
 function toggleConsole() {
+  if (dev) { closeDevDock(); return; }
   const cur = currentSession(), v = cur && views.get(cur.id);
   if (!v || v.webContents.isDestroyed()) { notify('Open a page first.'); return; }
   const wc = v.webContents;
-  if (wc.isDevToolsOpened()) wc.closeDevTools(); else wc.openDevTools({ mode: 'detach', activate: true });
+  if (wc.isDevToolsOpened()) { wc.closeDevTools(); return; }
+  if ((store.data.ui.devDock || 'dock') === 'dock') openDevDock(); else wc.openDevTools({ mode: 'detach', activate: true });
+}
+// --- Developer console docked beside the page (v55). Chromium's DevTools is rendered into `host`; `rail` is the app's own icon column.
+// One console at a time, for the account in front: it follows you when you switch account, and closes when that account has no page.
+function devAttach(sid) {
+  const v = views.get(sid); if (!v || v.webContents.isDestroyed() || !dev) return false;
+  try { if (dev.wc && !dev.wc.isDestroyed() && dev.wc.isDevToolsOpened()) dev.wc.closeDevTools(); } catch { /* the old page is gone */ }
+  if (dev.host) { try { win.contentView.removeChildView(dev.host); } catch { /* already out */ } try { dev.host.webContents.close(); } catch { /* already closed */ } }
+  dev.host = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });   // a fresh frame for each page's DevTools
+  win.contentView.addChildView(dev.host);
+  dev.sid = sid; dev.wc = v.webContents; dev.ok = false; dev.last = ''; dev.seen = false;
+  if (dev.wc.isDevToolsOpened()) dev.wc.closeDevTools();   // a detached one for this page: it moves into the dock
+  dev.wc.setDevToolsWebContents(dev.host.webContents); dev.wc.openDevTools();
+  if (!dev.rail.webContents.isDestroyed()) dev.rail.webContents.send('dev-state', { ok: false });
+  layout();
+  return true;
+}
+function openDevDock() {
+  const cur = currentSession(); if (!cur || !views.get(cur.id)) { notify('Open a page first.'); return; }
+  if (panelOpen) hidePanel();
+  const rail = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  rail.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); rail.webContents.on('will-navigate', e => e.preventDefault());
+  win.contentView.addChildView(rail);
+  rail.webContents.loadFile(path.join(__dirname, 'ui', 'devrail.html'));
+  dev = { rail, host: null, sid: null, wc: null, ok: false, last: '', timer: setInterval(devTick, 500) };
+  if (!devAttach(cur.id)) { closeDevDock(); return; }
+  layout(); push();
+}
+function closeDevDock() {
+  if (!dev) return; const d = dev; dev = null; clearInterval(d.timer);
+  try { if (d.wc && !d.wc.isDestroyed() && d.wc.isDevToolsOpened()) d.wc.closeDevTools(); } catch { /* the page is gone */ }
+  for (const v of [d.rail, d.host].filter(Boolean)) { try { win.contentView.removeChildView(v); } catch { /* already out */ } try { v.webContents.close(); } catch { /* already closed */ } }
+  if (win && !win.isDestroyed()) { layout(); push(); }
+}
+async function devTick() {
+  if (!dev || !win || win.isDestroyed()) return;
+  const cur = currentSession();
+  if (!cur || !views.get(cur.id) || views.get(cur.id).webContents.isDestroyed()) { closeDevDock(); return; }
+  if (cur.id !== dev.sid) { devAttach(cur.id); return; }
+  if (!dev.wc || dev.wc.isDestroyed()) { closeDevDock(); return; }
+  if (dev.wc.isDevToolsOpened()) dev.seen = true; else if (dev.seen) { closeDevDock(); return; }   // closed from inside DevTools (it takes a moment to open at first)
+  const d = dev; let r = null;
+  try { r = await d.host.webContents.executeJavaScript(devdock.probe()); } catch { r = null; }
+  if (dev !== d) return;
+  const s = JSON.stringify(r || { ok: false });
+  if (s !== d.last) { d.last = s; d.ok = !!(r && r.ok); if (!d.rail.webContents.isDestroyed()) d.rail.webContents.send('dev-state', r && r.ok ? { ok: true, present: (r.present || []).map(devdock.railIdOf).filter(Boolean), current: devdock.railIdOf(r.current) } : { ok: false }); }
+}
+function devUndock() {   // out of the dock into a window of its own
+  if (!dev) return; const wc = dev.wc; closeDevDock();   // the page's own DevTools was closed with it, so it opens again detached
+  setTimeout(() => { try { if (wc && !wc.isDestroyed() && !wc.isDevToolsOpened()) wc.openDevTools({ mode: 'detach', activate: true }); } catch { /* the page went away */ } }, 400);   // DevTools needs a moment to finish closing
 }
 function maybeSuggest(sender, sid, p) {
   if (!vault || !vault.available || currentSession()?.id !== sid || candidates.has(sid)) return;
@@ -2390,7 +2463,7 @@ function maybeSuggest(sender, sid, p) {
 
 function handle(ch, fn, { fromPanel = false } = {}) {
   ipcMain.handle(ch, async (e, ...args) => {
-    const trusted = win && (e.sender === win.webContents || (fromPanel && panel && e.sender === panel.webContents));
+    const trusted = win && (e.sender === win.webContents || (fromPanel && ((panel && e.sender === panel.webContents) || (dev && e.sender === dev.rail.webContents))));
     if (!trusted) return { ok: false, error: 'Untrusted sender' };
     try { return { ok: true, value: await fn(...args) }; } catch (err) { return { ok: false, error: err.message }; }
   });
@@ -2474,9 +2547,28 @@ function wireIpc() {
   handle('pm:fill', id => fillLogin(String(id)), dl);
   handle('pm:suggest', () => { forceSuggest(); });
   handle('dev:console', () => { toggleConsole(); });
+  handle('dev:panel', async id => {   // an icon of the console column: a panel, or Inspect / Device / Settings
+    if (!dev || !dev.host) return; const key = String(id);
+    const js = devdock.BUTTONS[key] ? devdock.buttonScript(devdock.BUTTONS[key]) : devdock.tabIdOf(key) ? devdock.tabScript(devdock.tabIdOf(key)) : null; if (!js) throw new Error('Unknown panel.');
+    dev.host.webContents.focus(); await dev.host.webContents.executeJavaScript(js); devTick();
+  }, dl);
+  handle('dev:undock', () => devUndock(), dl);
+  handle('dev:close', () => closeDevDock(), dl);
+  handle('layout:dev', (wd, commit) => { setWidth('devWidth', wd, !!commit); }, dl);
   handle('side:hide', () => hidePanel(), dl);
   handle('menu:open', pos => openMainMenu(pos));
   handle('ctx:account', id => accountMenu(id));
+  // Right-click a website tab (v54): change the address the tab starts on.
+  handle('ctx:site', id => { const w = store.workspace(id); if (!w) return; Menu.buildFromTemplate([
+    { label: 'Change start address…', click: () => win.webContents.send('ctx', { action: 'starturl', id }) },
+    { label: 'Close website', click: () => actions.closeWorkspace(id).catch(e => notify(e.message)) }]).popup({ window: win }); });
+  // A tab with accounts may only move to the same website (the accounts' sign-ins belong to it); a tab with none may go anywhere.
+  handle('ws:starturl', (id, url) => {
+    const w = store.workspace(id); if (!w || w.closed) throw new Error('That website tab no longer exists.');
+    const u = normalizeUrl(String(url || '').trim(), { strict: true }); if (!u) throw new Error('Enter a web address (http or https).');
+    if (wsLocked(w) && !scope.sameSite(w.startUrl, u)) throw new Error(`This tab has accounts on ${hostOf(w.startUrl).replace(/^www\./, '')}. Use an address on that website, or open the other site in its own tab.`);
+    setDefaultAddress(w, u); return { saved: true };
+  });
   handle('alarm:set', (id, input) => {
     const s = store.session(String(id)); if (!s || s.status !== 'assigned') throw new Error('That account is gone.');
     const r = Alarm.make(input); if (!r.ok) throw new Error(r.error);
@@ -2494,6 +2586,13 @@ function wireIpc() {
     const s = store.session(String(id)); if (!s || s.status !== 'assigned') throw new Error('That account is not available.');
     const r = Tasks.check({ ...(task || {}), log: undefined }); if (!r.ok) throw new Error(r.error);
     const t = store.setTask(s.id, { ...r.task, log: s.task ? s.task.log : [] }); push(); return t;
+  });
+  // Move the account's timed action to one date and time, on the page in front (v56). The steps and the run log stay; the schedule becomes "once".
+  handle('task:when', (id, w) => {
+    const s = store.session(String(id)); if (!s || s.status !== 'assigned' || !s.task) throw new Error('That account has no timed action.');
+    w = w || {}; const r = Tasks.check({ ...s.task, log: undefined, schedule: { kind: 'once', date: String(w.date || ''), time: String(w.time || ''), enabled: true, lastKey: '' }, url: /^https?:\/\/\S{1,1990}$/i.test(String(w.url || '')) ? String(w.url) : s.task.url });
+    if (!r.ok) throw new Error(r.error);
+    const t = store.setTask(s.id, { ...r.task, log: s.task.log }); push(); return t;
   });
   handle('watch:set', (id, w) => { const s = store.session(String(id)); if (!s || s.status !== 'assigned') throw new Error('That account is not available.'); const t = store.setWatch(s.id, w); watchMem.delete(s.id); push(); return t; });
   handle('watch:clear', id => { const s = store.session(String(id)); if (!s) return null; store.setWatch(s.id, null); watchMem.delete(s.id); push(); return null; });
@@ -2735,7 +2834,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
     if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
     else Menu.setApplicationMenu(null);   // no menu bar: everything is in the three-dot menu
     if (process.env.SB_TEST === '1') {
-      global.__sb = { actions, store, views, snapshot, downloads,
+      global.__sb = { actions, store, views, snapshot, downloads, toggleConsole: () => toggleConsole(), devState: () => dev && { sid: dev.sid, ok: dev.ok, railUrl: dev.rail.webContents.getURL(), host: !!dev.host, hostBounds: dev.host && dev.host.getBounds(), railBounds: dev.rail.getBounds() }, devRail: () => dev && dev.rail.webContents, devHost: () => dev && dev.host && dev.host.webContents, win: () => win,
         destroyView: id => destroyView(id), mouse: (x, y) => { const nb = notesView && notesView.getVisible() ? notesView.getBounds() : null; const inN = nb && x >= nb.x && x < nb.x + nb.width && y >= nb.y && y < nb.y + nb.height; const wc = inN ? notesView.webContents : win.webContents, ox = inN ? nb.x : 0, oy = inN ? nb.y : 0; wc.sendInputEvent({ type: 'mouseMove', x: x - ox, y: y - oy }); return inN; }, notesState: () => notesView ? { b: notesView.getBounds(), vis: notesView.getVisible(), H: notesH, over: notesOver, for: notesFor, win: win.getContentSize(), top: TOP_H } : null, notesJs: c => notesView.webContents.executeJavaScript(c), setGoogleSuffixes: x => { googleSuffixes = x; }, setGoogleInfoUrl: x => { googleInfoUrl = x; }, syncGoogle: id => syncGoogle(id), baselineReady: id => baselines.get(id) instanceof Map,
         exec: (id, code) => views.get(id).webContents.executeJavaScript(code),
         go: async (id, url) => {   // retries when a concurrent load aborts this one (ERR_ABORTED)

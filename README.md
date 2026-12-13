@@ -439,6 +439,26 @@ See `SECURITY.md`.
 - Setting a colour that is already on the account no longer moves it in Recent colours.
 - **Open closed accounts** (the button left of Back) now opens an account that has a timed action on the page that action was saved on, instead of its last page. Only for that button, and only when the saved page is on the same website the account would have opened on.
 
+## Added in v56
+
+- **Copy a date, get an offer.** Copy text containing a date (14 Dec, Mon 14th December 2026, 14/12/2026 day first, 2026-12-14, today, tomorrow) in the page and a card appears. If the account already has a timed action, it asks "Update the timed action for … to run then on this page?" **Update** moves it to that date and time (once), keeps its steps and run log, and saves the page in front as its page. **Edit…** opens Timed actions with the date and time filled in. If the copied text has no time, the action's own time is kept. A date that has already passed is not offered. With no timed action, the card offers to open Timed actions with the date filled in.
+- A copied time on its own still gets the v53 card.
+- **Fix:** the copied-time card never appeared in the real app. Electron 45's `clipboard.readText()` in the main process returns a Promise, so the copied text was never read. It is now awaited. Found with the real-Electron probe `probe/clipdate.js`.
+- Opening Timed actions from the card now fills in the copied time even when the account already has a schedule.
+
+## Added in v55
+
+- **Developer console docked beside the page.** F12 or Ctrl+Shift+I now opens Chromium's DevTools in a strip on the right of the page (the same strip the Downloads panel uses, so opening one closes the other). Chromium's row of text tabs is hidden and replaced by a column of icons: Elements, Console, Sources, Network, Performance, Memory, Application, Security, Lighthouse and Recorder, then Select element, Device toolbar and DevTools settings. The open panel is highlighted. Drag the left edge to resize.
+- **Undock / Close** are at the bottom of the icon column. Undock opens the console in a window of its own; F12 closes whichever is open, and the next F12 docks it again.
+- **Follows the account in front:** switching account moves the console to that account's page (what you had open in the old one is closed). It closes when the account in front has no page.
+- **Settings > General > Developer console (F12):** Docked beside the page, with icons (default), or In its own window.
+- If a future Chromium changes DevTools so the app cannot take over its tabs, the tabs are left alone and the column offers only Undock and Close.
+
+## Added in v54
+
+- **Change a tab's start address:** right-click a website tab > "Change start address…". A tab that has accounts can only move to an address on the same website (so claude.com can become claude.ai); a tab with no accounts can go anywhere. Its name follows if it was named after the old address.
+- **claude.com** is now treated as the same website as claude.ai and anthropic.com. This is why "Save page as a note" refused claude.ai pages in a tab that started on claude.com.
+
 ## Added in v53
 
 - **Save page as a note:** a button beside the address bar. It asks for a name and saves a note linked to the page you are on. When that page already has a note, the button becomes Hide note (and Unhide note when it is hidden).
