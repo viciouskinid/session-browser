@@ -1,7 +1,7 @@
 'use strict';
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, Menu, nativeTheme, dialog, safeStorage, webContents, clipboard, systemPreferences, nativeImage, net, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, Menu, nativeTheme, dialog, safeStorage, webContents, clipboard, systemPreferences, nativeImage, net, powerSaveBlocker, screen } = require('electron');
 // No QUIC/HTTP3: it opens UDP sockets, which is what makes Windows Firewall ask whether to allow the app.
 app.commandLine.appendSwitch('disable-quic');
 // Startup/runtime errors are written to startup-error.log in the app's data folder (no URLs or page data) so a silent failure can be diagnosed.
@@ -20,7 +20,9 @@ const providers = require('./providers');
 const ctxmenu = require('./contextmenu');
 const APP = require('./appinfo');
 const hello = require('./hello');
-const { DownloadManager, isZip } = require('./downloads');
+const { DownloadManager, isZip, RISKY } = require('./downloads');
+const Explorer = require('./explorer');
+const localSite = require('./localsite').create();
 const { ActivityTracker } = require('./activity');
 const activity = new ActivityTracker();
 const sysload = require('./sysload'), autofree = require('./autofree'), { Trails } = require('./trail');
@@ -36,7 +38,13 @@ const winIcon = () => (fs.existsSync(APP_ICON) ? APP_ICON : undefined);   // the
 const TOP_H = 88;   // 42px tab strip + 46px toolbar
 // Panel widths: the accounts list (left), the docked panel (right) and the all-notes window. Dragged by their edges; kept in Settings data.
 const uiW = (key, lo, hi, d) => { const n = Number(store && store.data.ui[key]); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : d; };
-const sidebarW = () => uiW('sidebarWidth', 180, 460, 240), panelW = () => uiW('panelWidth', 260, 760, 320), devW = () => uiW('devWidth', 360, 1000, 560);
+const SB_MINI = 64;   // the accounts panel, collapsed to a column of avatars (v60)
+let allOpen = false;   // true while the All notes tab is showing
+const sidebarRealW = () => uiW('sidebarWidth', SB_MINI, 460, 240);   // the width the person chose (saved)
+const sidebarExpandW = () => { const n = Number(store && store.data.ui.sidebarExpandW); return Number.isFinite(n) && n >= 180 ? Math.min(460, n) : 240; };   // the width it opens to when expanded again
+// v61: the All notes list cannot be read in the avatar column, so while it shows, a collapsed panel is drawn expanded. Nothing is saved for that: leaving the tab
+// puts the panel back exactly as it was (collapsed or not).
+const sidebarW = () => (allOpen && sidebarRealW() <= SB_MINI + 6 ? sidebarExpandW() : sidebarRealW()), panelW = () => uiW('panelWidth', 260, 760, 320), devW = () => uiW('devWidth', 360, 1000, 560);
 // --- Appearance. The chosen theme (built in or custom) is turned into semantic tokens once, here, and the result is sent to
 // every page (main UI, side panel, top-right box). The window buttons use the same tokens. Websites follow too: the page's
 // "auto" appearance (prefers-color-scheme) is made to match the app, so an auto site is light under a light theme and dark
@@ -71,7 +79,77 @@ let win, store, downloads, vault, modalOpen = false, quitting = false, pushQueue
 let panelTab = 'downloads';   // which tab the docked side panel shows: downloads | passwords | sessions
 const devdock = require('./devdock');
 let dev = null;   // the docked developer console (v55): { rail, host, sid, wc, timer, ok, last }
-const DEV_RAIL = 44;
+// The collapsed accounts column (v60): the page sits on top of the app's own page, so a row that grows over the page is drawn by this see-through window above it.
+// The overlay shows the hovered account's avatar where it already is, and its name and status to the right. It is the same one-at-a-time view each time.
+let mini = null;   // { view, ready, info, rect, right }
+// The step recorder's box (v64): its own view above the page (nothing may be drawn over a page by the app's own window), dragged by the person, position remembered.
+let rec = null;   // { view, ready, h, x, y }
+const REC_W = 352;
+function recView() {
+  if (rec && rec.view && !rec.view.webContents.isDestroyed()) return rec.view;
+  if (!win || win.isDestroyed()) return null;
+  const u = (store && store.data.ui) || {};
+  rec = { view: null, ready: false, h: 170, x: Number.isFinite(u.recX) ? u.recX : null, y: Number.isFinite(u.recY) ? u.recY : null };
+  rec.view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  rec.view.setBackgroundColor('#00000000'); rec.view.setVisible(false); win.contentView.addChildView(rec.view);
+  rec.view.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); rec.view.webContents.on('will-navigate', e => e.preventDefault());
+  rec.view.webContents.once('did-finish-load', () => { rec.ready = true; sendRec(); });
+  rec.view.webContents.loadFile(path.join(__dirname, 'ui', 'recorder.html')).catch(() => {});
+  return rec.view;
+}
+function sendRec() { if (rec && rec.ready && rec.view && !rec.view.webContents.isDestroyed() && recorder) rec.view.webContents.send('rec-state', { rec: recordingState(), appearance: appearance() }); }
+function placeRec() {   // shown while recording the account that is on screen; hidden otherwise
+  const cur = win && !win.isDestroyed() ? currentSession() : null;
+  const want = !!(recorder && cur && cur.id === recorder.id && !modalOpen);
+  if (!want) { if (rec && rec.view && !rec.view.webContents.isDestroyed()) { rec.view.setVisible(false); rec.shown = false; } return; }
+  const v = recView(); if (!v) return;
+  const [cw, ch] = win.getContentSize(), rw = rightW(), H = rec.h || 170;
+  let x = rec.x, y = rec.y;
+  if (x == null || y == null) { x = cw - rw - REC_W - 14; y = TOP_H + 8; }   // the first time: top right of the page
+  x = Math.max(0, Math.min(x, Math.max(0, cw - REC_W))); y = Math.max(TOP_H, Math.min(y, Math.max(TOP_H, ch - H)));
+  v.setBounds({ x, y, width: REC_W, height: H });
+  win.contentView.addChildView(v); v.setVisible(true); rec.shown = true;
+}
+const isMini = () => !!sidebarOpen() && sidebarW() <= SB_MINI + 6;
+function hideMini() { clearInterval(hideMini.t); if (mini && mini.view && !mini.view.webContents.isDestroyed()) { mini.shown = false; mini.view.setVisible(false); mini.info = null; } }
+// The overlay goes away when the pointer is no longer on the hovered row or on the overlay itself. This is checked against the pointer's real place on screen
+// (a window that appears under a still pointer is never told the pointer entered it), twice running so a jitter at the edge does not close it.
+function watchMini() {
+  clearInterval(hideMini.t); let miss = 0;
+  hideMini.t = setInterval(() => {
+    if (!mini || !mini.shown || !mini.rect || !win || win.isDestroyed()) { clearInterval(hideMini.t); return; }
+    const c = screen.getCursorScreenPoint(), b = win.getContentBounds();
+    const inside = c.x >= b.x && c.x <= b.x + mini.right && c.y >= b.y + mini.rect.top && c.y <= b.y + mini.rect.bottom;
+    miss = inside ? 0 : miss + 1;
+    if (miss >= 2) { hideMini(); notesHover(null); }
+  }, 120); hideMini.t.unref?.();
+}
+function showMini(info, rect) {
+  if (!win || win.isDestroyed() || modalOpen || !isMini() || !info || !rect || !Number.isFinite(rect.top) || !Number.isFinite(rect.bottom)) return;
+  if (!mini) mini = { view: null, ready: false, info: null, rect: null, right: 0, shown: false };
+  if (!mini.view || mini.view.webContents.isDestroyed()) {
+    mini.ready = false;
+    mini.view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+    mini.view.setBackgroundColor('#00000000'); mini.view.setVisible(false); win.contentView.addChildView(mini.view);
+    mini.view.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); mini.view.webContents.on('will-navigate', e => e.preventDefault());
+    mini.view.webContents.once('did-finish-load', () => { mini.ready = true; if (mini.info) sendMini(); });
+    mini.view.webContents.loadFile(path.join(__dirname, 'ui', 'minirow.html')).catch(() => {});
+  }
+  mini.info = info; mini.rect = { top: Math.round(rect.top), bottom: Math.round(rect.bottom) };
+  if (info.id) notesHover(info.id, mini.rect);   // the notes window opens beside the overlay, as it does beside a full row
+  if (mini.ready) sendMini();
+}
+function sendMini() { if (mini && mini.view && !mini.view.webContents.isDestroyed() && mini.info) mini.view.webContents.send('mini-row', { ...mini.info, appearance: appearance() }); }
+function placeMini(cardW, cardH) {   // the page measured its card: put the window over the row and show it
+  if (!mini || !mini.view || mini.view.webContents.isDestroyed() || !mini.info || !mini.rect) return;
+  const PAD = 8, w = Math.max(SB_MINI, Math.min(320, Math.ceil(cardW)));
+  if (Number.isFinite(cardH) && cardH > 0) mini.rect.bottom = mini.rect.top + Math.min(400, Math.ceil(cardH));   // the header card (v61) is taller than one row: the pointer may stay anywhere on it
+  const h = Math.max(30, mini.rect.bottom - mini.rect.top);
+  mini.view.setBounds({ x: 0, y: mini.rect.top - PAD, width: w + PAD, height: h + 2 * PAD }); mini.right = w;
+  win.contentView.addChildView(mini.view); mini.view.setVisible(true); mini.shown = true; layoutNotes(); watchMini();
+}
+const DEV_RAIL = 44;   // the icon column; while one button is hovered the view is widened (dev.hover) so the button can extend over the console
+
 const rightW = () => panelOpen ? panelW() : dev ? devW() : 0;   // width the page gives up on its right: the side panel or the developer console
 let panel = null, panelOpen = false;   // the docked Downloads panel (its own native view, to the right of the page)
 const icons = new Map();      // workspaceId -> { url, data } favicon as a data: URL, in memory only
@@ -157,17 +235,28 @@ async function extractAndOpen(id, { deleteAfter = false } = {}) {
     const first = !(r.extractedDir && fs.existsSync(r.extractedDir));
     if (first) notify(`Extracting ${r.name}…`);
     const out = await downloads.extract(id);
-    const err = await shell.openPath(out.dir); if (err) throw new Error(err);
+    if (deleteAfter || !first) { const err = await shell.openPath(out.dir); if (err) throw new Error(err); }   // v67: a plain first extraction does not open anything; the folder just appears in the list (Explore)
     if (deleteAfter) {   // "Open & delete": the zip goes to the Recycle Bin / Trash once the folder is open
       await downloads.trashZip(id);
       return notify(`Extracted ${out.files ? out.files + ' file' + (out.files === 1 ? '' : 's') + ' from ' : ''}${r.extractedFrom || r.name}, opened the folder and moved the zip to ${binName}. The folder is now in Downloads in its place.`);
     }
     if (!first) return;
     const cur = currentSession(), body = `${out.files} file${out.files === 1 ? '' : 's'} from ${r.name}`;
-    const shown = cur && views.has(cur.id) && !modalOpen && showToast({ kind: 'download', id: require('crypto').randomUUID(), dlId: id, ttl: 25000, title: 'Extracted and opened', body,
+    const shown = cur && views.has(cur.id) && !modalOpen && showToast({ kind: 'download', id: require('crypto').randomUUID(), dlId: id, ttl: 25000, title: 'Extracted', body,
       buttons: [{ id: 'trashzip', label: 'Delete the zip (to ' + binName + ')', icon: 'trash' }] });
-    if (!shown) notify(`Extracted ${body}. In the Downloads panel you can delete the zip.`);
+    if (!shown) notify(`Extracted ${body}. The folder is in the Downloads panel, where you can explore it or delete the zip.`);
   } catch (e) { notify(`Could not extract ${r.name}: ${e.message}`); }
+}
+const tellPanel = (ch, ...a) => { if (panel && !panel.webContents.isDestroyed()) panel.webContents.send(ch, ...a); };
+// v67: right-click entries that lead back to where a download came from: the account (session) it was saved in and the page it started on.
+function sourceItems(r) {
+  const s = r.sessionId && store.session(r.sessionId), page = r.page || null;
+  if (!r.sessionId && !page) return [{ type: 'separator' }, { label: 'Source account not recorded (older download)', enabled: false }];
+  const ws = s && store.workspace(s.workspaceId), name = s ? [ws && ws.label, s.status === 'assigned' && s.label ? s.label : 'unassigned session'].filter(Boolean).join(' · ') : 'that account no longer exists';
+  return [{ type: 'separator' }, { label: ('From: ' + name).slice(0, 90), enabled: false },
+    { label: "Go to that account's tab", enabled: !!s, click: () => actions.selectSession(r.sessionId) },
+    { label: 'Open its page in that account', enabled: !!s && !!page, click: () => { actions.selectSession(r.sessionId); const v = views.get(r.sessionId); if (v && !v.webContents.isDestroyed()) v.webContents.loadURL(page).catch(() => {}); } },
+    { label: 'Copy the page address', enabled: !!page, click: () => clipboard.writeText(page) }];
 }
 // Rename: opens the Downloads panel with that download's name ready to edit (the balloon has no text box).
 function renameInPanel(id) {
@@ -235,12 +324,14 @@ function layout() {
     panel.setBounds({ x: Math.max(0, w - panelW()), y: TOP_H, width: panelW(), height: Math.max(0, h - TOP_H) });
     panel.setVisible(panelOpen && !modalOpen);
   }
+  if (!isMini()) { hideMini(); if (mini) mini.right = 0; }
   if (dev) {
     const x = Math.max(0, w - devW()), ph = Math.max(0, h - TOP_H);
-    dev.rail.setBounds({ x, y: TOP_H, width: DEV_RAIL, height: ph }); dev.rail.setVisible(!modalOpen);
+    dev.rail.setBounds({ x, y: TOP_H, width: Math.max(DEV_RAIL, dev.hover || 0), height: ph }); dev.rail.setVisible(!modalOpen);
     if (dev.host) { dev.host.setBounds({ x: x + DEV_RAIL, y: TOP_H, width: Math.max(0, devW() - DEV_RAIL), height: ph }); dev.host.setVisible(!modalOpen); }
   }
   if (notesFor && (modalOpen || !store.session(notesFor))) hideNotes(); else layoutNotes();
+  placeRec();
   if (findFor && (modalOpen || !currentSession() || currentSession().id !== findFor)) hideFind(); else layoutFind();
 }
 
@@ -421,11 +512,22 @@ function sendNotes() {
   notesView.webContents.send('notes:show', { id: s.id, label: s.label || 'Account', notes: notesList(s.id), hidden: hiddenCount(s.id), appearance: appearance() });
 }
 const SHADOW = 12;   // room around a floating box for its shadow: the view is this much bigger on every side, and see-through
+// The pointer (or focus) is on an account's row, or its collapsed-column overlay (id), or has left (null).
+function notesHover(id, rect) {
+  if (!id) { clearTimeout(notesShowT); if (notesFor && !notesPinned) scheduleHideNotes(); return; }
+  id = String(id);
+  const r = rect && Number.isFinite(rect.top) && Number.isFinite(rect.bottom) ? { top: rect.top, bottom: rect.bottom } : null;
+  if (r) notesAnchors.set(id, r);
+  clearTimeout(notesHideT);
+  if (notesFor === id) { layoutNotes(); return; }
+  if (notesPinned) return;   // one that was opened from the menu stays until closed
+  clearTimeout(notesShowT); notesShowT = setTimeout(() => showNotes(id, r), notesFor ? 120 : 300);
+}
 function layoutNotes() {
   if (!notesView || !win || win.isDestroyed() || !notesFor) return;
   const [w, h] = win.getContentSize(), a = notesAnchors.get(notesFor);
   // The whole view, shadow room included, stays inside the window: a view that hangs over the window's edge is clipped and can flicker (v52).
-  const x = (sidebarOpen() ? sidebarW() : 0) + 6, avail = Math.max(120, h - TOP_H - 2 * SHADOW - 2), box = Math.min(notesH - 2 * SHADOW, avail), width = Math.max(220, Math.min(NOTES_W, w - x - 8));
+  const x = Math.max(sidebarOpen() ? sidebarW() : 0, mini && mini.right || 0) + 6, avail = Math.max(120, h - TOP_H - 2 * SHADOW - 2), box = Math.min(notesH - 2 * SHADOW, avail), width = Math.max(220, Math.min(NOTES_W, w - x - 8));
   const wanted = a ? a.top - 8 : TOP_H + 8, minY = TOP_H + SHADOW, maxY = h - 2 - SHADOW - box, y = Math.round(Math.max(minY, Math.min(wanted, Math.max(minY, maxY))));
   const nb = { x: Math.max(0, x - SHADOW), y: y - SHADOW, width: width + 2 * SHADOW, height: box + 2 * SHADOW };
   const o = notesBounds; if (o && o.x === nb.x && o.y === nb.y && o.width === nb.width && o.height === nb.height) return;   // nothing changed: do not touch the view
@@ -501,21 +603,12 @@ function wireNotesIpc() {
   // The accounts panel reports when the pointer (or keyboard focus) is on an account row, and the row's place in the window.
   ipcMain.handle('notes:hover', (e, id, rect) => {
     if (!win || e.sender !== win.webContents) return { ok: false, error: 'Untrusted sender' };
-    if (!id) { clearTimeout(notesShowT); if (notesFor && !notesPinned) scheduleHideNotes(); return { ok: true }; }
-    id = String(id);
-    const r = rect && Number.isFinite(rect.top) && Number.isFinite(rect.bottom) ? { top: rect.top, bottom: rect.bottom } : null;
-    if (r) notesAnchors.set(id, r);
-    clearTimeout(notesHideT);
-    if (notesFor === id) { layoutNotes(); return { ok: true }; }
-    if (notesPinned) return { ok: true };   // one that was opened from the menu stays until closed
-    clearTimeout(notesShowT); notesShowT = setTimeout(() => showNotes(id, r), notesFor ? 120 : 300);
-    return { ok: true };
+    notesHover(id, rect); return { ok: true };
   });
 }
 
 // --- All notes: a tab of the accounts panel (beside the Accounts tab). While it is showing, the list of all the notes replaces the list of accounts;
 // choosing a note selects its account and goes back to the Accounts tab. The page draws the list from the state sent to it (allNotes).
-let allOpen = false;   // true while the All notes tab is showing
 function allNotesData() {
   const ws = store.workspace(store.activeWorkspaceId); if (!ws) return [];
   return store.sessionsOf(ws.id).filter(s => s.status === 'assigned').sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
@@ -526,16 +619,18 @@ function setSideTab(tab) {
   if (want === allOpen) return;
   allOpen = want;
   if (allOpen) hideNotes();   // the hover notes box would sit over the list
-  push();
+  hideMini();
+  layout(); push();   // layout: a collapsed panel opens out for the list, and goes back when the list is left
 }
 // A panel edge is being dragged (live: not saved yet) or was let go (commit: saved).
-const WIDTH_LIMITS = { sidebarWidth: [180, 460], panelWidth: [260, 760], devWidth: [360, 1000] };
+const WIDTH_LIMITS = { sidebarWidth: [SB_MINI, 460], panelWidth: [260, 760], devWidth: [360, 1000] };
 function setWidth(key, wd, commit) {
   const lim = WIDTH_LIMITS[key], n = Math.round(Number(wd));
   if (!lim || !Number.isFinite(n) || !store) return;
   store.data.ui[key] = Math.max(lim[0], Math.min(lim[1], n));
+  if (key === 'sidebarWidth' && n >= 180) store.data.ui.sidebarExpandW = Math.min(460, n);   // v61: remembered, so collapsing and expanding again returns to it
   layout();
-  if (commit) { store.setSettings({ [key]: store.data.ui[key] }); push(); }
+  if (commit) { store.setSettings({ [key]: store.data.ui[key], ...(key === 'sidebarWidth' && store.data.ui.sidebarExpandW ? { sidebarExpandW: store.data.ui.sidebarExpandW } : {}) }); push(); }
 }
 function wireAllNotesIpc() {
   const mine = e => !!(win && !win.isDestroyed() && e.sender === win.webContents);
@@ -643,7 +738,16 @@ function setGrab(on) {
 }
 function hidePanel() { if (!panelOpen) return; panelOpen = false; layout(); push(); }
 function togglePanel(tab = 'downloads') { if (panelOpen && panelTab === tab) hidePanel(); else showPanel(tab); }
-function toggleSidebar() { store.setSidebar(!sidebarOpen()); layout(); push(); }
+// v61: the toolbar button steps through three states: hidden -> collapsed (avatars) -> expanded -> hidden.
+function sidebarMode() { return !sidebarOpen() ? 'hidden' : sidebarW() <= SB_MINI + 6 ? 'collapsed' : 'expanded'; }   // as drawn: the All notes list shows a collapsed panel expanded
+function toggleSidebar() {
+  const m = sidebarMode();
+  hideMini();
+  if (m === 'hidden') { store.setSettings({ sidebarWidth: SB_MINI }); store.setSidebar(true); }                 // -> collapsed
+  else if (m === 'collapsed') { store.setSettings({ sidebarWidth: sidebarExpandW() }); }                        // -> expanded
+  else { if (sidebarRealW() >= 180) store.setSettings({ sidebarExpandW: sidebarRealW() }); store.setSidebar(false); if (allOpen) allOpen = false; }   // -> hidden (the width is kept for next time)
+  layout(); push();
+}
 
 // --- Three-dot menu (replaces the application menu) and the accounts right-click menu. Native menus draw above web views.
 function openMainMenu(pos) {
@@ -653,6 +757,35 @@ function openMainMenu(pos) {
     { hasPage, canSuggest: !!(vault && vault.available), hasView: !!v },
     { settings: () => win.webContents.send('open-settings'), suggestLogin: () => forceSuggest(), external: () => actions.external(), console: () => toggleConsole(), exit: () => app.quit() }
   ))).popup({ window: win, x: Math.round(pos?.x || 0), y: Math.round(pos?.y || 0) });
+}
+// The Highlight submenu of an account (v61): the colours to choose from (the standard ones, then the ones used lately), Other colour… for the full window, and
+// Clear. A colour chosen here keeps the alarm's time and sound as they are, like the Highlight window does.
+const swatchCache = new Map();
+function swatchIcon(hex) {
+  if (!swatchCache.has(hex)) { let img = null; try { img = nativeImage.createFromBuffer(require('./swatch').dot(hex), { scaleFactor: 2 }); } catch { /* no picture */ } swatchCache.set(hex, img); }
+  return swatchCache.get(hex) || undefined;
+}
+function setHighlight(id, color) {
+  const s = store.session(id); if (!s) return;
+  const cur = s.alarm || {};
+  const r = Alarm.make({ at: cur.at != null ? cur.at : undefined, color: color || undefined, sound: cur.sound === true, keep: cur.keep === true });
+  if (!r.ok) { notify(r.error); return; }
+  store.setAlarm(id, r.alarm); alarmRinging.delete(id);
+  if (color) store.setSettings({ recentColors: Alarm.pushColor(store.data.ui.recentColors, color) });
+  alarmTick(); push();
+}
+function highlightMenu(id, s, more) {
+  const now = s.alarm && s.alarm.color ? s.alarm.color : null;
+  const item = (label, hex) => ({ label, icon: swatchIcon(hex), type: 'checkbox', checked: now === hex, click: () => setHighlight(id, hex) });
+  const recent = Alarm.cleanColors((store.data.ui && store.data.ui.recentColors) || []);
+  return [
+    { label: 'Clear highlight', enabled: !!now, click: () => setHighlight(id, null) },   // v62: first
+    { type: 'separator' },
+    ...Alarm.PALETTE.map(([name, hex]) => item(name, hex)),
+    ...(recent.length ? [{ type: 'separator' }, ...recent.map(hex => item(hex.toUpperCase(), hex))] : []),
+    { type: 'separator' },
+    { label: 'Other colour…', click: more }
+  ];
 }
 function accountMenu(id) {
   const s = store.session(id); if (!s) return;
@@ -666,8 +799,7 @@ function accountMenu(id) {
       { label: 'Rename…', click: () => send('rename') },
       ...(store.data.ui.showAlarmMenu === true ? [{ label: 'Alarm…', click: () => send('alarm') }] : []),
       ...(store.data.ui.showAlarmMenu === true && s.alarm && s.alarm.at != null ? [{ label: 'Clear alarm', click: () => { store.setAlarm(id, s.alarm.color ? { color: s.alarm.color } : null); alarmRinging.delete(id); alarmTick(); push(); } }] : []),
-      { label: 'Highlight…', click: () => send('highlight') },
-      ...(s.alarm && s.alarm.color ? [{ label: 'Clear highlight', click: () => { store.setAlarm(id, s.alarm.at != null ? { at: s.alarm.at, sound: s.alarm.sound } : null); alarmRinging.delete(id); alarmTick(); push(); } }] : []),
+      { label: 'Highlight', submenu: highlightMenu(id, s, () => send('highlight')) },
       { label: 'Timed actions…', click: () => send('tasks') },
       { label: s.watch && s.watch.on ? 'State change (on)…' : 'State change…', click: () => send('watch') },
       ...(taskRunning.has(id) || taskWaiting.has(id) ? [{ label: 'Stop timed action', click: () => stopTask(id) }] : []),
@@ -684,6 +816,19 @@ function accountMenu(id) {
 // --- Copied time (v53). While the app is in front, the clipboard text is checked for a time (only checked: it is never stored or logged). A new
 // text with a time in it makes the card in the window offer to open Timed actions with that time. The same text is not offered twice in a row.
 let clipLast = null;
+// Move the account's timed action to one date and time, on the page in front (v56, v58). The steps and the run log stay. With a date it becomes "once" on that date;
+// with only a time, a daily or chosen-days action keeps its days and changes its time, and a one-off moves to the next time that clock time comes round.
+function setTaskWhen(id, w) {
+  const s = store.session(String(id)); if (!s || s.status !== 'assigned' || !s.task) throw new Error('That account has no timed action.');
+  w = w || {}; const old = s.task.schedule; let schedule;
+  if (w.date) schedule = { kind: 'once', date: String(w.date), time: String(w.time || ''), enabled: true, lastKey: '' };
+  else if (old && old.kind !== 'once') schedule = { ...old, time: String(w.time || ''), enabled: true, lastKey: '' };
+  else { const [hh, mm] = String(w.time || '').split(':').map(Number), d = new Date(); d.setSeconds(0, 0); d.setHours(hh, mm); if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+    const p2 = n => String(n).padStart(2, '0'); schedule = { kind: 'once', date: `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`, time: String(w.time || ''), enabled: true, lastKey: '' }; }
+  const r = Tasks.check({ ...s.task, log: undefined, schedule, url: /^https?:\/\/\S{1,1990}$/i.test(String(w.url || '')) ? String(w.url) : s.task.url });
+  if (!r.ok) throw new Error(r.error);
+  const t = store.setTask(s.id, { ...r.task, log: s.task.log }); push(); return t;
+}
 let clipBusy = false;
 async function clipTick() {
   if (clipBusy) return;
@@ -693,16 +838,23 @@ async function clipTick() {
   if (typeof t !== 'string' || t === clipLast) return; clipLast = t;
   if (!t || t.length > 500) return;
   const time = Tasks.timeIn(t), date = Tasks.dateIn(t); if (!time && !date) return;
-  const cur = currentSession(); if (!cur || cur.status !== 'assigned') return;
-  // A date (v56): offer to move the account's timed action to it, on the page in front. With no time in the text, the action's own time is kept.
-  const p = { id: cur.id, time };
-  if (date) {
-    const at = time || (cur.task && cur.task.schedule && cur.task.schedule.time) || null;
-    const [hh, mm] = at ? at.split(':').map(Number) : [0, 0], [y, mo, d] = date.split('-').map(Number);
-    if (at && new Date(y, mo - 1, d, hh, mm).getTime() <= Date.now()) { if (!time) return; }   // already past: a date alone is not offered; a copied time still is
-    else { const v = views.get(cur.id), u = v && !v.webContents.isDestroyed() ? v.webContents.getURL() : ''; Object.assign(p, { date, at, url: /^https?:\/\//i.test(u) ? u : null, hasTask: !!(cur.task && cur.task.steps && cur.task.steps.length) }); }
-  }
-  try { win.webContents.send('clip:time', p); } catch { /* the window is going */ }
+  const cur = currentSession(); if (!cur || cur.status !== 'assigned' || modalOpen) return;
+  // The offer is a toast, a small window above the page: the app's own page sits underneath the account's page and cannot show a card over it (v58).
+  // A date: move the timed action to that date (with the copied time, or the action's own); a time alone: to that time. Either way it runs on the page in front.
+  const hasTask = !!(cur.task && cur.task.steps && cur.task.steps.length), sch = cur.task && cur.task.schedule;
+  const at = time || (sch && sch.time) || null;
+  if (date && at) { const [hh, mm] = at.split(':').map(Number), [y, mo, d] = date.split('-').map(Number); if (new Date(y, mo - 1, d, hh, mm).getTime() <= Date.now() && !time) return; }   // a date already past, with no time of its own, is not offered
+  const v = views.get(cur.id), u = v && !v.webContents.isDestroyed() ? v.webContents.getURL() : '', url = /^https?:\/\//i.test(u) ? u : null;
+  const h12 = (() => { try { return !!new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12; } catch { return false; } })();
+  const showTime = tm => { const [hh, mm] = tm.split(':').map(Number); return h12 ? `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}` : tm; };
+  const when = date ? `${Tasks.fmtDate(date)}${at ? ', ' + showTime(at) : ''}` : showTime(time), what = date ? 'Date' : 'Time';
+  const label = cur.label || 'this account';
+  const can = hasTask && at;   // the account already has a timed action and there is a time to move it to
+  const shown = showToast({ kind: 'clip', id: require('crypto').randomUUID(), ttl: 20000, sid: cur.id, date, time: at, url,
+    title: `${what} found: ${when}`,
+    body: can ? `Update the timed action for ${label} to run ${date ? 'then' : 'at ' + showTime(at)}${url ? ' on this page' : ''}?` : `Set a timed action for ${label}?`,
+    buttons: can ? [{ id: 'update', label: 'Update timed action', primary: true }, { id: 'edit', label: 'Edit…' }] : [{ id: 'edit', label: 'Open Timed actions', primary: true }] });
+  if (!shown) try { win.webContents.send('clip:edit', { id: cur.id, time: at || undefined, date: date || undefined }); } catch { /* the window is going */ }
 }
 Promise.resolve().then(() => clipboard.readText()).then(t => { if (typeof t === 'string' && clipLast === null) clipLast = t; }).catch(() => { if (clipLast === null) clipLast = ''; });   // what was already copied when the app started is not offered
 setInterval(clipTick, 1200).unref?.();
@@ -1066,6 +1218,7 @@ function trailStep(dir) {
   return true;
 }
 
+const errCount = new Map();   // account id -> errors logged by its page since it loaded (v59)
 function snapshot() {
   const cur = currentSession();
   const v = cur && views.get(cur.id);
@@ -1077,14 +1230,15 @@ function snapshot() {
       googleAuth: cur.status === 'pending' && sg.isGoogleAuthPage(live), blankLoading: blankLoading.has(cur.id), title: (wc.getTitle() || '').slice(0, 120), home: store.workspace(cur.workspaceId)?.startUrl || '', locked: wsLocked(store.workspace(cur.workspaceId)) };
     { const nf = isHttp(nav.url) ? store.noteForPage(cur.id, nav.url) : null; nav.noteHere = nf ? (nf.hidden ? 'hidden' : 'shown') : (isHttp(nav.url) ? 'none' : ''); }
   }
+  if (nav) nav.errors = cur ? (errCount.get(cur.id) || 0) : 0;
   return {
-    loadAll: loadAllBusy, notesAllOpen: allOpen, allNotes: allOpen ? allNotesData() : null, trail: trailState(),
+    devOpen: !!dev || !!(v && !v.webContents.isDestroyed() && v.webContents.isDevToolsOpened()), loadAll: loadAllBusy, notesAllOpen: allOpen, allNotes: allOpen ? allNotesData() : null, trail: trailState(),
     activeWorkspaceId: store.activeWorkspaceId,
     workspaces: store.workspaces.map(w => ({ ...w, icon: icons.get(w.id)?.data || null })),
     sessions: store.data.sessions.map(s => ({ ...s, notes: undefined, alarmState: Alarm.state(s.alarm, Date.now()), taskRun: taskStateOf(s.id), activity: s.status === 'assigned' ? (pageLimit.has(s.id) ? 'limited' : activity.state(s.id)) : undefined, loading: loadingNow.has(s.id), noteCount: (s.notes || []).length, notePreview: ((s.notes || [])[0] || {}).text ? String(s.notes[0].text).replace(/\s+/g, ' ').slice(0, 120) : '', open: views.has(s.id), title: titles.get(s.id) || '', error: errors.get(s.id) || '', login: s.status === 'assigned' ? (loginState.get(s.id) || 'unknown') : '', looksSignedIn: s.status === 'pending' && authSeen.has(s.id) })),
     recording: recordingState(),
     historyCount: store.data.history.length, googleAccounts: store.data.googleAccounts, providers: providers.list(), nav, recovered: store.recovered,
-    downloadDir: downloadDir(), downloadDirDefault: defaultDownloadDir(), helloSupported: process.platform === 'win32', helloOn: helloOn(), sidebarOpen: sidebarOpen(), sidebarWidth: sidebarW(), downloadsOpen: panelOpen && panelTab === 'downloads', sidePanel: panelOpen ? panelTab : null, platform: process.platform,
+    downloadDir: downloadDir(), downloadDirDefault: defaultDownloadDir(), helloSupported: process.platform === 'win32', helloOn: helloOn(), sidebarOpen: sidebarOpen(), sidebarMode: sidebarMode(), sidebarWidth: sidebarW(), downloadsOpen: panelOpen && panelTab === 'downloads', sidePanel: panelOpen ? panelTab : null, platform: process.platform,
     theme: store.data.ui.theme || 'system', homeUrl: store.data.ui.homeUrl || '', appearance: appearance(), ui: store.data.ui, appVersion: app.getVersion()
   };
 }
@@ -1101,6 +1255,7 @@ function push() {
     win.webContents.send('state', snap);
     if (panel && !panel.webContents.isDestroyed()) panel.webContents.send('state', snap);
     if (dev && !dev.rail.webContents.isDestroyed()) dev.rail.webContents.send('state', snap);
+    placeRec(); sendRec();
   });
 }
 
@@ -1183,6 +1338,14 @@ function ensureView(s, { taskPage = false } = {}) {
   pmSenders.add(wc.id); wc.once('destroyed', () => { pmSenders.delete(wc.id); pendingUser.delete(wc.id); });
   wc.setWindowOpenHandler(details => popupDecision(s.id, details));
   wc.on('did-finish-load', () => restorePage(s.id, wc));
+  wc.on('devtools-opened', () => push()); wc.on('devtools-closed', () => push());   // the toolbar icon shows whether the console is open
+  // Errors the page has logged since it loaded (the corner number on the developer console icon). Chromium logs failed requests and uncaught exceptions as errors.
+  wc.on('did-start-navigation', d => { if (d && d.isMainFrame && !d.isSameDocument && errCount.get(s.id)) { errCount.delete(s.id); push(); } });
+  wc.on('console-message', (e, ...rest) => {
+    const lv = e && e.level !== undefined ? e.level : rest[0];
+    if (lv !== 'error' && lv !== 3) return;
+    errCount.set(s.id, Math.min(999, (errCount.get(s.id) || 0) + 1)); if (currentSession()?.id === s.id) push();
+  });
   wc.on('did-create-window', (child, details) => adoptPopup(s.id, child, details));
   // A session stays on its website. Sign-in / OAuth trips are allowed (temporarily); a link to some other site opens as its own tab.
   wc.on('will-navigate', (e, url) => {
@@ -1280,6 +1443,8 @@ function ensureView(s, { taskPage = false } = {}) {
   // v51: "Open closed accounts" opens an account that has a timed action on the page that action was saved on (only on the website the account is on).
   let first = scope.resumeUrl(ws.startUrl, s.lastUrl);
   if (taskPage && s.task && s.task.url && isHttp(first) && Tasks.sameSite(first, s.task.url)) first = s.task.url;
+  // v61: an account that opens (it was closed) starts on its first note that has a link, when that link is still on this website; otherwise where it left off.
+  else if (s.status === 'assigned') { const n = (s.notes || []).find(x => x.link && x.hidden !== true && isHttp(x.link) && scope.sameSite(ws.startUrl, x.link)); if (n) first = n.link; }
   wc.loadURL(first).catch(clearBlank);
   return view;
 }
@@ -2308,6 +2473,10 @@ ipcMain.on('toast:act', (e, p) => {
       else if (action === 'rename') renameInPanel(cur.dlId);
       else if (action === 'trashzip') trashZipNow(cur.dlId);
     }
+    else if (cur.kind === 'clip') {
+      if (action === 'update') { try { setTaskWhen(cur.sid, { date: cur.date, time: cur.time, url: cur.url }); notify('Timed action updated.'); } catch (e2) { notify(e2.message); } }
+      else if (action === 'edit') { try { win.webContents.send('clip:edit', { id: cur.sid, time: cur.time || undefined, date: cur.date || undefined }); win.show(); } catch { /* the window is going */ } }
+    }
     else if (cur.kind === 'define') { if (action === 'copy') { clipboard.writeText(String(cur.copy || '')); notify('Definition copied.'); } }
     else if (cur.kind === 'offer') answerOffer(cur.id, action);
     else if (cur.kind === 'suggest' && action === 'unlock') { requireUnlock('Unlock your saved passwords').then(ok => { if (ok && cur.retry) cur.retry(); }); }
@@ -2387,7 +2556,9 @@ function devAttach(sid) {
   try { if (dev.wc && !dev.wc.isDestroyed() && dev.wc.isDevToolsOpened()) dev.wc.closeDevTools(); } catch { /* the old page is gone */ }
   if (dev.host) { try { win.contentView.removeChildView(dev.host); } catch { /* already out */ } try { dev.host.webContents.close(); } catch { /* already closed */ } }
   dev.host = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });   // a fresh frame for each page's DevTools
-  win.contentView.addChildView(dev.host);
+  // DevTools asks for a window of its own (the device toolbar's picture frame) when it opens. Nothing needs it, so the request is refused and no window is ever made (v60).
+  dev.host.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.contentView.addChildView(dev.host); win.contentView.addChildView(dev.rail);   // the icon column stays on top, so a hovered button can extend over the console
   dev.sid = sid; dev.wc = v.webContents; dev.ok = false; dev.last = ''; dev.seen = false;
   if (dev.wc.isDevToolsOpened()) dev.wc.closeDevTools();   // a detached one for this page: it moves into the dock
   dev.wc.setDevToolsWebContents(dev.host.webContents); dev.wc.openDevTools();
@@ -2400,9 +2571,9 @@ function openDevDock() {
   if (panelOpen) hidePanel();
   const rail = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   rail.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); rail.webContents.on('will-navigate', e => e.preventDefault());
-  win.contentView.addChildView(rail);
+  rail.setBackgroundColor('#00000000'); win.contentView.addChildView(rail);
   rail.webContents.loadFile(path.join(__dirname, 'ui', 'devrail.html'));
-  dev = { rail, host: null, sid: null, wc: null, ok: false, last: '', timer: setInterval(devTick, 500) };
+  dev = { rail, host: null, hover: 0, sid: null, wc: null, ok: false, last: '', timer: setInterval(devTick, 250) };   // v61: 250 ms (was 500), and the checks are cheap now (devdock.fast)
   if (!devAttach(cur.id)) { closeDevDock(); return; }
   layout(); push();
 }
@@ -2412,7 +2583,12 @@ function closeDevDock() {
   for (const v of [d.rail, d.host].filter(Boolean)) { try { win.contentView.removeChildView(v); } catch { /* already out */ } try { v.webContents.close(); } catch { /* already closed */ } }
   if (win && !win.isDestroyed()) { layout(); push(); }
 }
-async function devTick() {
+let devBusy = false;
+async function devTick() {   // one check at a time: a slow DevTools page never piles checks up
+  if (devBusy) return; devBusy = true;
+  try { await devTick1(); } finally { devBusy = false; }
+}
+async function devTick1() {
   if (!dev || !win || win.isDestroyed()) return;
   const cur = currentSession();
   if (!cur || !views.get(cur.id) || views.get(cur.id).webContents.isDestroyed()) { closeDevDock(); return; }
@@ -2420,8 +2596,9 @@ async function devTick() {
   if (!dev.wc || dev.wc.isDestroyed()) { closeDevDock(); return; }
   if (dev.wc.isDevToolsOpened()) dev.seen = true; else if (dev.seen) { closeDevDock(); return; }   // closed from inside DevTools (it takes a moment to open at first)
   const d = dev; let r = null;
-  try { r = await d.host.webContents.executeJavaScript(devdock.probe()); } catch { r = null; }
+  try { r = await d.host.webContents.executeJavaScript(devdock.fast()); if (!r) r = await d.host.webContents.executeJavaScript(devdock.probe()); } catch { r = null; }
   if (dev !== d) return;
+  if (r && r.ok) { try { await d.host.webContents.executeJavaScript(devdock.side()); } catch { /* the Elements tabs keep Chromium's own row */ } }
   const s = JSON.stringify(r || { ok: false });
   if (s !== d.last) { d.last = s; d.ok = !!(r && r.ok); if (!d.rail.webContents.isDestroyed()) d.rail.webContents.send('dev-state', r && r.ok ? { ok: true, present: (r.present || []).map(devdock.railIdOf).filter(Boolean), current: devdock.railIdOf(r.current) } : { ok: false }); }
 }
@@ -2463,7 +2640,7 @@ function maybeSuggest(sender, sid, p) {
 
 function handle(ch, fn, { fromPanel = false } = {}) {
   ipcMain.handle(ch, async (e, ...args) => {
-    const trusted = win && (e.sender === win.webContents || (fromPanel && ((panel && e.sender === panel.webContents) || (dev && e.sender === dev.rail.webContents))));
+    const trusted = win && (e.sender === win.webContents || (fromPanel && ((panel && e.sender === panel.webContents) || (dev && e.sender === dev.rail.webContents) || (mini && mini.view && !mini.view.webContents.isDestroyed() && e.sender === mini.view.webContents) || (rec && rec.view && !rec.view.webContents.isDestroyed() && e.sender === rec.view.webContents))));
     if (!trusted) return { ok: false, error: 'Untrusted sender' };
     try { return { ok: true, value: await fn(...args) }; } catch (err) { return { ok: false, error: err.message }; }
   });
@@ -2520,12 +2697,22 @@ function wireIpc() {
     const { cur, url } = pageNow(); const n = cur && store.noteForPage(cur.id, url); if (!n) throw new Error('This page has no note.');
     store.setNoteHidden(cur.id, n.id, n.hidden !== true); push(); return { hidden: n.hidden !== true };
   });
+  // v63: delete this page's note (from the button that slides out beside the page-note button). The last one deleted is kept in memory for Undo.
+  let lastPageNote = null;
+  handle('note:deletepage', () => {
+    const { cur, url } = pageNow(); const n = cur && store.noteForPage(cur.id, url); if (!n) throw new Error('This page has no note.');
+    const r = store.removeNote(cur.id, n.id); lastPageNote = { sid: cur.id, note: r.note, index: r.index }; push(); return { deleted: true };
+  });
+  handle('note:undeletepage', () => {
+    const d = lastPageNote; if (!d) throw new Error('Nothing to undo.'); lastPageNote = null;
+    const n = store.restoreNote(d.sid, d.note, d.index); if (d.note.hidden === true) store.setNoteHidden(d.sid, n.id, true); push(); return { restored: true };
+  });
   handle('nav:back', () => actions.back());
   handle('nav:forward', () => actions.forward());
   handle('nav:reload', () => actions.reload());
   handle('nav:external', () => actions.external());
   // Native web views draw above the UI, so hide them while a dialog is open.
-  handle('ui:modal', open => { modalOpen = !!open; layout(); });
+  handle('ui:modal', open => { modalOpen = !!open; if (modalOpen) hideMini(); layout(); });
   // Downloads. The popup may call these too, but it can only name a download by id, never by path.
   const gate = async () => { if (!(await requireUnlock())) throw new Error('Locked. Unlock with Windows Hello first.'); };
   handle('pm:list', () => helloLocked() ? { available: vault.available, locked: true, hello: true, entries: [] }
@@ -2552,6 +2739,28 @@ function wireIpc() {
     const js = devdock.BUTTONS[key] ? devdock.buttonScript(devdock.BUTTONS[key]) : devdock.tabIdOf(key) ? devdock.tabScript(devdock.tabIdOf(key)) : null; if (!js) throw new Error('Unknown panel.');
     dev.host.webContents.focus(); await dev.host.webContents.executeJavaScript(js); devTick();
   }, dl);
+  handle('mini:show', (info, rect) => { showMini(info, rect); });
+  handle('mini:size', (w, h) => { placeMini(w, h); }, dl);
+  handle('mini:hide', () => { hideMini(); notesHover(null); }, dl);
+  handle('mini:act', p => {
+    p = p || {}; const id = String(p.id || '');
+    if (p.act === 'wheel') {   // v63: the card hides, the list scrolls, and the row now under the pointer shows its card
+      const dy = Number(p.dy); hideMini(); if (!Number.isFinite(dy) || !win || win.isDestroyed()) return;
+      const b = win.getContentBounds(), c = screen.getCursorScreenPoint();
+      win.webContents.send('rail-wheel', { dy: Math.max(-400, Math.min(400, dy)), x: 30, y: c.y - b.y }); return;
+    }
+    hideMini();
+    if (p.act === 'select' && id) return actions.selectSession(id);
+    if (p.act === 'new' && p.wsId) return actions.openUnassigned(String(p.wsId));
+    if (p.act === 'ctx' && id) return accountMenu(id);
+    // v61: the header card of the collapsed panel: its buttons, with their names
+    if (p.act === 'head') {
+      if (id === 'accounts' || id === 'notes') return setSideTab(id);
+      if (id === 'loadall' && p.wsId) return loadAllAccounts(String(p.wsId)).catch(e => notify(e.message));
+      if (id === 'back' || id === 'forward') return void trailStep(id === 'back' ? -1 : 1);
+    }
+  }, dl);
+  handle('layout:devhover', w => { if (!dev) return; const n = Math.max(0, Math.min(260, Math.round(Number(w) || 0))); if (n !== dev.hover) { dev.hover = n; layout(); } }, dl);
   handle('dev:undock', () => devUndock(), dl);
   handle('dev:close', () => closeDevDock(), dl);
   handle('layout:dev', (wd, commit) => { setWidth('devWidth', wd, !!commit); }, dl);
@@ -2588,12 +2797,7 @@ function wireIpc() {
     const t = store.setTask(s.id, { ...r.task, log: s.task ? s.task.log : [] }); push(); return t;
   });
   // Move the account's timed action to one date and time, on the page in front (v56). The steps and the run log stay; the schedule becomes "once".
-  handle('task:when', (id, w) => {
-    const s = store.session(String(id)); if (!s || s.status !== 'assigned' || !s.task) throw new Error('That account has no timed action.');
-    w = w || {}; const r = Tasks.check({ ...s.task, log: undefined, schedule: { kind: 'once', date: String(w.date || ''), time: String(w.time || ''), enabled: true, lastKey: '' }, url: /^https?:\/\/\S{1,1990}$/i.test(String(w.url || '')) ? String(w.url) : s.task.url });
-    if (!r.ok) throw new Error(r.error);
-    const t = store.setTask(s.id, { ...r.task, log: s.task.log }); push(); return t;
-  });
+  handle('task:when', (id, w) => setTaskWhen(id, w));
   handle('watch:set', (id, w) => { const s = store.session(String(id)); if (!s || s.status !== 'assigned') throw new Error('That account is not available.'); const t = store.setWatch(s.id, w); watchMem.delete(s.id); push(); return t; });
   handle('watch:clear', id => { const s = store.session(String(id)); if (!s) return null; store.setWatch(s.id, null); watchMem.delete(s.id); push(); return null; });
   handle('watch:get', id => { const s = store.session(String(id)); return s && s.watch ? { ...s.watch } : null; });
@@ -2642,14 +2846,30 @@ function wireIpc() {
     fs.writeFileSync(out.filePath, shotsHtml(r)); return out.filePath;
   });
   handle('task:logclear', () => { runLog.length = 0; return null; });
-  handle('task:recadd', st => { if (!recorder) throw new Error('Not recording.'); const r = Tasks.normalizeStep(st); if (!r.ok || !['type', 'key'].includes(r.step.type)) throw new Error('That step is not allowed here.'); if (recorder.steps.length < Tasks.MAX_STEPS) recorder.steps.push(r.step); push(); return null; });
-  handle('task:recstop', save => recStop(save !== false));
+  handle('task:recadd', st => { if (!recorder) throw new Error('Not recording.'); const r = Tasks.normalizeStep(st); if (!r.ok || !['type', 'key'].includes(r.step.type)) throw new Error('That step is not allowed here.'); if (recorder.steps.length < Tasks.MAX_STEPS) recorder.steps.push(r.step); push(); return null; }, dl);
+  handle('task:recstop', save => recStop(save !== false), dl);
+  handle('rec:size', h => { if (!rec || !Number.isFinite(h)) return; rec.h = Math.max(80, Math.min(560, Math.ceil(h))); placeRec(); }, dl);
+  // Dragging: the box follows the pointer by where the pointer is on the screen (main asks the system, so it does not depend on the page's own coordinates, which move with the box).
+  handle('rec:drag', phase => {
+    if (!rec || !recorder) return;
+    if (phase === 'start') { const b = rec.view.getBounds(); rec.drag = { c: screen.getCursorScreenPoint(), x: b.x, y: b.y }; return; }
+    if (!rec.drag) return;
+    const c = screen.getCursorScreenPoint(); rec.x = rec.drag.x + (c.x - rec.drag.c.x); rec.y = rec.drag.y + (c.y - rec.drag.c.y); placeRec();
+    const nb = rec.view.getBounds(); rec.x = nb.x; rec.y = nb.y;
+    if (phase === 'end') { rec.drag = null; store.setSettings({ recX: rec.x, recY: rec.y }); }
+  }, dl);
+  handle('rec:move', (dx, dy, commit) => {   // the box was dragged by (dx, dy) screen pixels
+    if (!rec || !recorder) return; dx = Number(dx) || 0; dy = Number(dy) || 0;
+    const b = rec.view.getBounds(); rec.x = b.x + Math.round(dx); rec.y = b.y + Math.round(dy); placeRec();
+    const nb = rec.view.getBounds(); rec.x = nb.x; rec.y = nb.y;   // as placed (kept inside the window)
+    if (commit) store.setSettings({ recX: rec.x, recY: rec.y });
+  }, dl);
 
   handle('sidebar:toggle', () => toggleSidebar());
   handle('res:detail', () => resourceDetail());
   handle('diag:signin', id => signinDiagnostics(String(id)));
   handle('res:free', ids => freeSessions((Array.isArray(ids) ? ids : []).map(String).slice(0, 200)));
-  handle('layout:sidebar', (wd, commit) => { setWidth('sidebarWidth', wd, !!commit); });
+  handle('layout:sidebar', (wd, commit) => { setWidth('sidebarWidth', Number(wd) < 140 ? SB_MINI : Math.max(180, Number(wd)), !!commit); });   // narrower than 140 collapses to the avatar column
   handle('layout:panel', (wd, commit) => { setWidth('panelWidth', wd, !!commit); }, dl);
   handle('dict:list', () => wordsOf('customWords').slice());
   handle('dict:add', w => { addWord(w); return wordsOf('customWords').slice(); });
@@ -2703,16 +2923,78 @@ function wireIpc() {
   handle('dl:copylink', id => { const r = downloads.linkOf(String(id)); clipboard.writeText(r.url); return { partial: r.partial }; }, dl);
   handle('dl:rename', (id, name) => downloads.renameDetailed(String(id), String(name)), dl);
   handle('dl:swapnames', (id, name) => downloads.swapNames(String(id), String(name)), dl);
+  handle('dl:revertnames', id => downloads.revertNames(String(id)), dl);
   handle('dl:extract', (id, o) => extractAndOpen(String(id), { deleteAfter: !!(o && o.deleteAfter) }), dl);
   handle('dl:trashzip', id => trashZipNow(String(id)), dl);
+  handle('dl:zipfolder', async id => {   // v64: zip a folder row again, next to the folder
+    const r = downloads.items.get(String(id)); if (!r) return null;
+    notify(`Zipping ${r.name}…`);
+    try { const out = await downloads.zipFolder(String(id)); notify(`Zipped ${out.files} file${out.files === 1 ? '' : 's'} into ${out.name}. The folder is unchanged.`); return out; }
+    catch (e) { notify(`Could not zip ${r.name}: ${e.message}`); return null; }
+  }, dl);
+  // v66: the folder explorer in the Downloads panel. It is bound to the one folder opened from a Downloads row; the panel names things only by a
+  // path inside it, and src/explorer.js re-checks every one against the real folder (links followed) before reading or handing anything over.
+  let exRoot = null;
+  const exReal = rel => { if (!exRoot) throw new Error('No folder is open in the explorer.'); return Explorer.resolveIn(exRoot.real, rel); };
+  handle('ex:open', id => {
+    const r = downloads.items.get(String(id));
+    if (!r || r.state !== 'completed' || !r.isDir) throw new Error('Only a finished folder can be explored.');
+    exRoot = { id: r.id, real: Explorer.openRoot(r.path), name: r.name };
+    return { name: r.name, ...Explorer.list(exRoot.real, '') };
+  }, dl);
+  handle('ex:close', () => { exRoot = null; }, dl);
+  handle('ex:list', (rel, off) => { if (!exRoot) throw new Error('No folder is open in the explorer.'); return Explorer.list(exRoot.real, String(rel || ''), Number(off) || 0); }, dl);
+  handle('ex:view', rel => { exReal(rel); return Explorer.view(exRoot.real, String(rel)); }, dl);
+  const exLaunch = async f => {   // like a download row: programs and scripts are shown in their folder, never run from here
+    if (RISKY.test(f)) { shell.showItemInFolder(f); return 'revealed'; }
+    const err = await shell.openPath(f); if (err) throw new Error(err); return 'opened';
+  };
+  handle('ex:launch', rel => exLaunch(exReal(rel)), dl);
+  // v67: an HTML file opens as a page in a NEW website tab (its own, empty session). It is served read-only from the explored folder on the loopback address (src/localsite.js).
+  const exOpenHtml = async rel => {
+    const f = exReal(rel); if (!/\.html?$/i.test(f)) throw new Error('That is not an HTML file.');
+    const url = await localSite.urlFor(exRoot.real, String(rel));
+    await actions.addWorkspace(path.basename(f).slice(0, 40), url, { fresh: true });
+  };
+  handle('ex:openhtml', rel => exOpenHtml(String(rel)), dl);
+  handle('ex:rename', (rel, name) => { exReal(rel); return Explorer.rename(exRoot.real, String(rel), name); }, dl);
+  handle('ex:show', rel => { shell.showItemInFolder(exReal(rel)); }, dl);
+  handle('ex:drag', rels => {   // files only (a folder cannot be dragged onto a page); several at once when several are selected
+    const files = (Array.isArray(rels) ? rels : [rels]).slice(0, 200).map(r => exReal(String(r))).filter(f => fs.statSync(f).isFile());
+    if (!files.length) throw new Error('Only files can be dragged.');
+    let icon = nativeImage.createFromPath(APP_ICON); if (!icon.isEmpty()) icon = icon.resize({ width: 32, height: 32 });
+    try { panel.webContents.startDrag(files.length > 1 ? { files, file: files[0], icon } : { file: files[0], icon }); } finally { setGrab(false); }
+  }, dl);
+  handle('ex:copy', (what, rel, text) => {
+    if (what === 'text') { clipboard.writeText(String(text || '').slice(0, 2e6)); return {}; }
+    const f = exReal(rel);
+    if (what === 'path') { clipboard.writeText(f); return {}; }
+    if (what === 'all') { const v = Explorer.view(exRoot.real, String(rel)); if (v.kind !== 'text') throw new Error('This is not a text file.'); clipboard.writeText(v.text); return { truncated: v.truncated, shown: v.shown, size: v.size }; }
+    throw new Error('Unknown copy request.');
+  }, dl);
+  handle('ex:menu', rel => {
+    const f = exReal(rel), isFile = fs.statSync(f).isFile();
+    const src = downloads.items.get(exRoot.id);
+    Menu.buildFromTemplate([
+      ...(isFile ? [{ label: 'Open in the system app', click: () => exLaunch(f).catch(() => {}) },
+        { label: 'View here (text or picture)', click: () => tellPanel('ex-view', String(rel)) },
+        ...(/\.html?$/i.test(f) ? [{ label: 'Open in a new tab', click: () => exOpenHtml(String(rel)).catch(e => notify(e.message)) }] : [])] : []),
+      { label: 'Rename…', click: () => tellPanel('ex-rename', String(rel)) },
+      { label: 'Copy path', click: () => clipboard.writeText(f) },
+      { label: 'Show in folder', click: () => shell.showItemInFolder(f) },
+      ...(src ? sourceItems(src) : []),
+    ]).popup({ window: win });
+  }, dl);
   handle('dl:menu', id => {
     id = String(id); const r = downloads.items.get(id); if (!r) return;
     const done = r.state === 'completed', usable = done && !r.missing, running = r.state === 'progressing';
     let hasLink = true; try { downloads.linkOf(id); } catch { hasLink = false; }
     const tell = m => { if (panel && !panel.webContents.isDestroyed()) panel.webContents.send('side-note', m); };
     const tpl = [
-      { label: 'Open', enabled: usable, click: () => downloads.open(id).catch(err => tell(err.message)) },
-      ...(isZip(r.name) && done ? [{ label: 'Open extracted', enabled: usable && !r.extracting, click: () => extractAndOpen(id) },
+      ...(r.isDir ? [{ label: 'Explore here', enabled: usable, click: () => tellPanel('dl-explore', id) },
+        { label: 'Open in the system file manager', enabled: usable, click: () => downloads.open(id).catch(err => tell(err.message)) }]
+        : [{ label: 'Open', enabled: usable, click: () => downloads.open(id).catch(err => tell(err.message)) }]),
+      ...(isZip(r.name) && done ? [{ label: r.extractedDir && fs.existsSync(r.extractedDir) ? 'Open extracted folder' : 'Extract', enabled: usable && !r.extracting, click: () => extractAndOpen(id) },
         { label: `Open extracted and delete zip (to ${binName})`, enabled: usable && !r.extracting, click: () => extractAndOpen(id, { deleteAfter: true }) },
         ...(r.extractedDir && fs.existsSync(r.extractedDir) ? [{ label: `Delete zip (to ${binName})`, enabled: usable, click: () => trashZipNow(id) }] : [])] : []),
       { label: 'Show in folder', enabled: done, click: () => downloads.show(id) },
@@ -2722,7 +3004,8 @@ function wireIpc() {
       { type: 'separator' },
       ...(running ? [{ label: 'Open when complete', type: 'checkbox', checked: !!r.openWhenDone, click: () => downloads.setOpenWhenDone(id, !r.openWhenDone) }, { label: r.paused ? 'Resume' : 'Pause', click: () => (r.paused ? downloads.resume(id) : downloads.pause(id)) }, { label: 'Cancel download', click: () => downloads.cancel(id) }]
         : [{ label: 'Remove from list', click: () => downloads.remove(id) },
-           { label: `Delete file (to ${binName})`, enabled: done && !r.extracting, click: () => downloads.deleteFile(id).then(n => notify(`Moved ${n} to ${binName}.`)).catch(e => notify(e.message)) }])
+           { label: `Delete file (to ${binName})`, enabled: done && !r.extracting, click: () => downloads.deleteFile(id).then(n => notify(`Moved ${n} to ${binName}.`)).catch(e => notify(e.message)) }]),
+      ...sourceItems(r),
     ];
     Menu.buildFromTemplate(tpl).popup({ window: win });
   }, dl);
@@ -2803,7 +3086,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
     if (store.recovered) log('metadata-recovered');
     vault = new Vault(path.join(app.getPath('userData'), 'vault.json'), safeStorage);
     { const n = vault.purgeAnonymous(); if (n) setTimeout(() => notify(`Removed ${n} saved password${n > 1 ? 's' : ''} that had no username (they could not be told apart). Sign in again to save them.`), 3000); }
-    downloads = new DownloadManager({ store, dir: downloadDir(), shell });
+    downloads = new DownloadManager({ store, dir: downloadDir(), shell, sourceOf: wc => { for (const [sid, v] of views) if (v.webContents === wc) return { sessionId: sid, page: wc.getURL() }; return null; } });   // v67: which account's page a download started from
     downloads.on('change', sendDownloads);
     downloads.on('maxspeed', () => push());
     // Balloons for downloads. When a download starts: "Open when complete". When it finishes: "Open" and "Show in folder".
@@ -2819,7 +3102,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
       };
       tryShow(4);
     };
-    downloads.on('started', r => dlBalloon(r, 'Downloading', [{ id: 'openwhen', label: isZip(r.name) ? 'Open extracted when complete' : 'Open when complete', icon: isZip(r.name) ? 'zip' : 'open', primary: true }], 9000, `Downloading ${r.name}`));
+    downloads.on('started', r => dlBalloon(r, 'Downloading', [{ id: 'openwhen', label: isZip(r.name) ? 'Extract when complete' : 'Open when complete', icon: isZip(r.name) ? 'zip' : 'open', primary: true }], 9000, `Downloading ${r.name}`));
     downloads.on('done', r => {
       if (r.state === 'completed') {
         if (r.openWhenDone && isZip(r.name)) { if (toastCur && toastCur.kind === 'download') closeToast(); extractAndOpen(r.id); return; }
@@ -2828,13 +3111,13 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
           if (toastCur && toastCur.kind === 'download') closeToast();
           return;
         }
-        dlBalloon(r, 'Download complete', [isZip(r.name) ? { id: 'extract', label: 'Open extracted', icon: 'zip', primary: true } : { id: 'open', label: 'Open', icon: 'open', primary: true }, isZip(r.name) ? { id: 'extractdel', label: 'Extract, open the folder, then delete the zip (to ' + binName + ')', icon: 'zipdel' } : { blank: true }, { id: 'show', label: 'Show in folder', icon: 'folder' }, { id: 'rename', label: 'Rename', icon: 'rename' }], 20000, `Downloaded ${r.name}`);
+        dlBalloon(r, 'Download complete', [isZip(r.name) ? { id: 'extract', label: 'Extract', icon: 'zip', primary: true } : { id: 'open', label: 'Open', icon: 'open', primary: true }, isZip(r.name) ? { id: 'extractdel', label: 'Extract, open the folder, then delete the zip (to ' + binName + ')', icon: 'zipdel' } : { blank: true }, { id: 'show', label: 'Show in folder', icon: 'folder' }, { id: 'rename', label: 'Rename', icon: 'rename' }], 20000, `Downloaded ${r.name}`);
       } else if (r.state === 'interrupted') { if (toastCur && toastCur.kind === 'download') closeToast(); notify(`Download failed: ${r.name}`); }
     });
     if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
     else Menu.setApplicationMenu(null);   // no menu bar: everything is in the three-dot menu
     if (process.env.SB_TEST === '1') {
-      global.__sb = { actions, store, views, snapshot, downloads, toggleConsole: () => toggleConsole(), devState: () => dev && { sid: dev.sid, ok: dev.ok, railUrl: dev.rail.webContents.getURL(), host: !!dev.host, hostBounds: dev.host && dev.host.getBounds(), railBounds: dev.rail.getBounds() }, devRail: () => dev && dev.rail.webContents, devHost: () => dev && dev.host && dev.host.webContents, win: () => win,
+      global.__sb = { actions, store, views, snapshot, downloads, recState: () => rec && { shown: !!rec.shown, bounds: rec.view && rec.view.getBounds(), wc: rec.view && rec.view.webContents.id }, recWc: () => rec && rec.view && rec.view.webContents, panelWc: () => panel && panel.webContents, miniState: () => mini && { shown: mini.shown, bounds: mini.view && mini.view.getBounds(), right: mini.right }, miniWc: () => mini && mini.view.webContents, toggleConsole: () => toggleConsole(), devState: () => dev && { sid: dev.sid, ok: dev.ok, railUrl: dev.rail.webContents.getURL(), host: !!dev.host, hostBounds: dev.host && dev.host.getBounds(), railBounds: dev.rail.getBounds() }, devRail: () => dev && dev.rail.webContents, devHost: () => dev && dev.host && dev.host.webContents, win: () => win,
         destroyView: id => destroyView(id), mouse: (x, y) => { const nb = notesView && notesView.getVisible() ? notesView.getBounds() : null; const inN = nb && x >= nb.x && x < nb.x + nb.width && y >= nb.y && y < nb.y + nb.height; const wc = inN ? notesView.webContents : win.webContents, ox = inN ? nb.x : 0, oy = inN ? nb.y : 0; wc.sendInputEvent({ type: 'mouseMove', x: x - ox, y: y - oy }); return inN; }, notesState: () => notesView ? { b: notesView.getBounds(), vis: notesView.getVisible(), H: notesH, over: notesOver, for: notesFor, win: win.getContentSize(), top: TOP_H } : null, notesJs: c => notesView.webContents.executeJavaScript(c), setGoogleSuffixes: x => { googleSuffixes = x; }, setGoogleInfoUrl: x => { googleInfoUrl = x; }, syncGoogle: id => syncGoogle(id), baselineReady: id => baselines.get(id) instanceof Map,
         exec: (id, code) => views.get(id).webContents.executeJavaScript(code),
         go: async (id, url) => {   // retries when a concurrent load aborts this one (ERR_ABORTED)

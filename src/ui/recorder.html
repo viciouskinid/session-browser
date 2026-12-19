@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:">
+<title>Recording</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="recorder.css">
+</head>
+<body>
+  <section id="box" role="status" aria-label="Recording a timed action">
+    <div id="grip" tabindex="0" role="button" aria-label="Move this box. Drag it, or use the arrow keys." title="Drag to move (or use the arrow keys)">
+      <i class="recdot" aria-hidden="true"></i><span id="title">Recording</span>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 5.5h10M3 8h10M3 10.5h10"/></svg>
+    </div>
+    <div id="body">
+      <div id="msg"></div>
+      <ol id="steps"></ol>
+      <div id="add" hidden>
+        <input id="txt" type="text" aria-label="Text to type" placeholder="Text to type into the box you picked">
+        <button type="button" id="addtext" class="btn">Add text</button>
+        <select id="key" aria-label="Key to press"><option>Enter</option><option>Tab</option><option>Escape</option><option>ArrowDown</option><option>ArrowUp</option></select>
+        <button type="button" id="addkey" class="btn">Add key</button>
+      </div>
+      <div id="btns"><button type="button" id="stop" class="btn primary">Stop</button><button type="button" id="discard" class="btn">Discard</button></div>
+    </div>
+  </section>
+  <script src="appearance.js"></script>
+  <script src="recorder.js"></script>
+</body>
+</html>

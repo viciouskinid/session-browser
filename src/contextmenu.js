@@ -84,7 +84,6 @@ function buildMainMenu(s, a) {
     { type: 'separator' },
     { label: 'Use a saved login…', icon: 'key', accelerator: 'CmdOrCtrl+Shift+L', enabled: !!(s.hasPage && s.canSuggest), click: () => a.suggestLogin() },
     { label: 'Open in system browser', icon: 'external', enabled: !!s.hasPage, click: () => a.external() },
-    { label: 'Developer console', icon: 'console', accelerator: 'F12', enabled: !!s.hasView, click: () => a.console() },
     { type: 'separator' },
     { label: 'Exit', icon: 'exit', click: () => a.exit() }
   ];

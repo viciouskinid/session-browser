@@ -70,7 +70,7 @@ test('wiring: channels, menu, page touch, script order, settings rows', () => {
   for (const ch of ['alarm:set', 'alarm:clear', 'alarm:ack']) { assert.ok(pre.includes(`'${ch}'`), ch + ' allowed'); assert.ok(main.includes(`handle('${ch}'`), ch + ' handled'); }
   assert.ok(main.includes("ipcMain.on('alarm:page'") && read('src/sitepreload.js').includes("ipcRenderer.send('alarm:page')"));
   assert.ok(read('src/sitepreload.js').includes('e.isTrusted'), 'a page script cannot switch an alarm off');
-  assert.ok(main.includes("'Alarm…'") && main.includes("'Highlight…'") && main.includes("'Clear alarm'") && main.includes("'Clear highlight'"));
+  assert.ok(main.includes("'Alarm…'") && main.includes("label: 'Highlight', submenu") && main.includes("'Clear alarm'") && main.includes("'Clear highlight'"));
   const html = read('src/ui/index.html'); assert.ok(html.indexOf('alarm.js') > 0 && html.indexOf('alarm.js') < html.indexOf('ui.js"'));
   const idx = read('src/ui/settingsindex.js'); assert.ok(idx.includes("id: 'showCpu'") && idx.includes("id: 'showRam'"));
 });

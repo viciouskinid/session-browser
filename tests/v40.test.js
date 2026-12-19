@@ -24,7 +24,7 @@ test('v40: "Just run it" catch-up is saved and makes a very late run fire', () =
 });
 test('v40: recording shows its steps live and has a pick mode that the website never sees', () => {
   const ui = read('ui/ui.js'), m = read('main.js'), pre = read('sitepreload.js'), ch = read('preload.js');
-  assert.match(ui, /recsteps/); assert.match(m, /recent: recorder\.steps\.slice\(-5\)/);
+  assert.match(read('ui/recorder.html'), /id="steps"/); assert.ok(ui); assert.match(m, /recent: recorder\.steps\.slice\(-5\)/);   // v64: the live steps are in the recorder box
   assert.match(m, /handle\('task:recadd'/); assert.match(ch, /'task:recadd'/); assert.match(m, /task:recstart', \(id, pick\)/);
   assert.match(pre, /stopImmediatePropagation/); assert.match(pre, /'pointerdown'.*'click'/s);
   

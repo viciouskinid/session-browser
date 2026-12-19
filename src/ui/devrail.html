@@ -9,13 +9,16 @@
 </head>
 <body>
   <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the developer console" tabindex="0" title="Drag to resize"></div>
-  <div id="panels" role="toolbar" aria-label="Developer console panels" aria-orientation="vertical"></div>
-  <div id="tools" role="toolbar" aria-label="Developer console tools" aria-orientation="vertical"></div>
-  <div id="foot">
-    <button type="button" id="undock" class="ib" aria-label="Undock into its own window" title="Undock into its own window"></button>
-    <button type="button" id="close" class="ib" aria-label="Close the developer console" title="Close (F12)"></button>
+  <div id="col">
+    <div id="panels" role="toolbar" aria-label="Developer console panels" aria-orientation="vertical"></div>
+    <div id="tools" role="toolbar" aria-label="Developer console tools" aria-orientation="vertical"></div>
+    <div id="foot">
+      <button type="button" id="undock" class="ib" aria-label="Undock into its own window" data-name="Undock"></button>
+      <button type="button" id="close" class="ib" aria-label="Close the developer console" data-name="Close (F12)"></button>
+    </div>
   </div>
   <script src="appearance.js"></script>
+  <script src="railhover.js"></script>
   <script src="devrail.js"></script>
 </body>
 </html>

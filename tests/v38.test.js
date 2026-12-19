@@ -228,7 +228,7 @@ test('wiring: channels, guards, settings, menu, recording rules', () => {
   assert.ok(main.includes('taskTell(s, how, entry, cfg)') && main.includes("how === 'manual' || how === 'test'"), 'a run you start is always reported');
   assert.ok(main.includes('powerSaveBlocker') && main.includes('cfg.keepAwake'), 'keep awake is a setting');
   assert.ok(idx.includes('tasks.js') && idx.includes('taskdialog.js') && idx.indexOf('tasks.js') < idx.indexOf('ui.js') && idx.indexOf('taskdialog.js') > idx.indexOf('ui.js'));
-  assert.ok(ui.includes("action === 'tasks') taskDialog(s,") && ui.includes('S.recording') && ui.includes("call('task:recstop', false)"));
+  assert.ok(ui.includes("action === 'tasks') taskDialog(s,") && ui.includes('S.recording') && read('src/ui/recorder.js').includes("call('task:recstop', false)"));   // v64: Stop and Discard are in the recorder box
   assert.ok(st.includes("['hidden', 'shown'].includes(patch.taskShow)"));
   for (const id of ['taskShow', 'taskNotify', 'taskCatchUp', 'taskAutoOpen', 'taskKeepAwake', 'taskPause', 'taskStop']) assert.ok(si.includes(`id: '${id}'`) && set.includes(`'${id}'`), id + ' in Settings and its index');
   // Recording: trusted events only, and a password or card box is never recorded

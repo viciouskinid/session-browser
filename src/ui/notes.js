@@ -131,7 +131,7 @@ $('#undobtn').addEventListener('click', async () => {
 async function addNote() {
   const t = add.value.trim(); if (!t) return;
   const r = await notes.add(t);
-  if (!fail(r)) { items = r.value; add.value = ''; render(); list.lastElementChild && list.lastElementChild.scrollIntoView({ block: 'nearest' }); }
+  if (!fail(r)) { items = r.value; add.value = ''; render(); list.scrollTop = 0; list.firstElementChild && list.firstElementChild.scrollIntoView({ block: 'nearest' }); }
   add.focus();
 }
 add.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addNote(); } });

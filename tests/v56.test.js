@@ -33,7 +33,7 @@ test('v56: dates and times together', () => {
 test('v56: the card, the handler and the dialog are wired', () => {
   assert.ok(src('preload.js').includes("'task:when'")); assert.match(src('main.js'), /handle\('task:when'/);
   assert.match(src('main.js'), /const time = Tasks\.timeIn\(t\), date = Tasks\.dateIn\(t\)/);
-  assert.match(src('ui/ui.js'), /call\('task:when', s\.id, \{ date: p\.date, time: p\.at, url: p\.url \}\)/);
+  assert.match(src('main.js'), /setTaskWhen\(cur\.sid, \{ date: cur\.date, time: cur\.time, url: cur\.url \}\)/);
   assert.match(src('ui/taskdialog.js'), /function taskDialog\(s, recorded, prefillTime, prefillDate\)/);
   assert.doesNotMatch(src('ui/ui.js'), /new Date\(/);
 });
@@ -44,9 +44,9 @@ test('v56: moving a timed action keeps its steps and log, becomes "once", and ta
   const old = { steps: [{ type: 'wait', seconds: 1 }], schedule: { kind: 'daily', time: '09:00', enabled: true, lastKey: '' }, url: 'https://claude.ai/old', log: [] };
   s.setTask(a.id, Tasks.check(old).task);
   const sess = s.session(a.id);
-  const r = Tasks.check({ ...sess.task, log: undefined, schedule: { kind: 'once', date: '2026-12-14', time: '17:10', enabled: true, lastKey: '' }, url: 'https://claude.ai/chat/abc' });
+  const r = Tasks.check({ ...sess.task, log: undefined, schedule: { kind: 'once', date: '2030-12-14', time: '17:10', enabled: true, lastKey: '' }, url: 'https://claude.ai/chat/abc' });
   assert.ok(r.ok, r.error);
   const t = s.setTask(a.id, { ...r.task, log: sess.task.log });
-  assert.equal(t.schedule.kind, 'once'); assert.equal(t.schedule.date, '2026-12-14'); assert.equal(t.schedule.time, '17:10');
+  assert.equal(t.schedule.kind, 'once'); assert.equal(t.schedule.date, '2030-12-14'); assert.equal(t.schedule.time, '17:10');
   assert.equal(t.url, 'https://claude.ai/chat/abc'); assert.equal(t.steps.length, 1);
 });

@@ -21,6 +21,7 @@
       <button type="button" id="home" hidden aria-label="Return to this tab's default address"></button>
       <input id="address" type="text" spellcheck="false" aria-label="Address" placeholder="Search or enter address">
       <button type="button" id="pagenote" hidden></button>
+      <button type="button" id="pagenotedel" hidden></button>
     </div>
     <div id="res" role="status" aria-label="App resource use"><span class="hm" id="hm-cpu"><span class="k">CPU</span> <span id="res-cpu">–</span></span><span class="hm" id="hm-mem"><span class="k">RAM</span> <span id="res-mem">–</span><span class="membar" aria-hidden="true"><i id="mb-app"></i><i id="mb-other"></i></span></span></div>
     <button type="button" id="downloads" aria-label="Downloads" aria-pressed="false" title="Downloads (Ctrl+J)">
@@ -29,6 +30,10 @@
     </button>
     <button type="button" id="searchbtn" aria-label="Search" title="Search (Ctrl+K)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+    </button>
+    <button type="button" id="devbtn" aria-label="Developer console" aria-pressed="false" title="Developer console (F12)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l5 5-5 5M12 18h8"/></svg>
+      <span class="badge" id="devbadge" hidden aria-hidden="true"></span>
     </button>
     <button type="button" id="keys" aria-label="Saved passwords" aria-pressed="false" title="Saved passwords">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5L19 4M16 7l2.5 2.5M13.5 9.5L15.5 11.5"/></svg>
@@ -44,7 +49,6 @@
   <div id="sbgrip" role="separator" aria-orientation="vertical" aria-label="Resize the accounts panel" tabindex="0" title="Drag to resize"></div>
   <main id="stage"></main>
   <div id="toast" role="status" aria-live="polite"></div>
-  <div id="cliptime" hidden role="status" aria-live="polite"></div>
   <div id="sscrim" class="scrim" hidden><div id="settings" role="dialog" aria-modal="true" aria-labelledby="set-title"></div></div>
   <div id="qscrim" class="scrim" hidden><div id="search" role="dialog" aria-modal="true" aria-label="Search"></div></div>
   <div id="scrim" hidden><form id="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title"></form></div>

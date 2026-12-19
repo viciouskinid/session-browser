@@ -25,7 +25,6 @@ const ICONS = {
   define: '<path d="M3 3.5a1 1 0 0 1 1-1h8v10H4.5A1.5 1.5 0 0 0 3 13.5z"/><path d="M3 13.5h9.5M6 5.5h4"/>',
   synonyms: '<path d="M3 5.5h9M9.5 3L12 5.5 9.5 8M13 10.5H4M6.5 8L4 10.5 6.5 13"/>',
   settings: '<path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/>',
-  console: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M4.8 6.5L7 8.5l-2.2 2M8.5 10.5h2.7"/>',
   exit: '<path d="M6.5 2.8H4a1 1 0 0 0-1 1v8.4a1 1 0 0 0 1 1h2.5M9.5 5.2L12.3 8 9.5 10.8M12.3 8H6.5"/>',
   print: '<path d="M4.5 6V2.5h7V6M4.5 11.5h-1a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v3.5a1 1 0 0 1-1 1h-1"/><rect x="4.5" y="9.5" width="7" height="4"/>'
 };

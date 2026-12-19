@@ -129,9 +129,9 @@ test('every icon the menu names is drawn, and has a PNG for a light and a dark m
 test('the three-dot menu: every item has a flat icon, and items are disabled where they cannot work', () => {
   const log = [], a = new Proxy({}, { get: (o, k) => () => log.push(k) });
   const on = buildMainMenu({ hasPage: true, canSuggest: true, hasView: true }, a), items = on.filter(i => i.type !== 'separator');
-  assert.deepEqual(items.map(i => i.label), ['Settings', 'Use a saved login…', 'Open in system browser', 'Developer console', 'Exit']);
+  assert.deepEqual(items.map(i => i.label), ['Settings', 'Use a saved login…', 'Open in system browser', 'Exit']);
   assert.ok(items.every(i => i.icon && ICONS[i.icon]), 'each item names a drawn icon');
   const off = buildMainMenu({ hasPage: false, canSuggest: true, hasView: false }, a).filter(i => i.type !== 'separator');
-  assert.deepEqual(off.map(i => i.enabled === false), [false, true, true, true, false]);
-  items.forEach(i => i.click()); assert.deepEqual(log, ['settings', 'suggestLogin', 'external', 'console', 'exit']);
+  assert.deepEqual(off.map(i => i.enabled === false), [false, true, true, false]);
+  items.forEach(i => i.click()); assert.deepEqual(log, ['settings', 'suggestLogin', 'external', 'exit']);
 });

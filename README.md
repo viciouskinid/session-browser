@@ -439,6 +439,83 @@ See `SECURITY.md`.
 - Setting a colour that is already on the account no longer moves it in Recent colours.
 - **Open closed accounts** (the button left of Back) now opens an account that has a timed action on the page that action was saved on, instead of its last page. Only for that button, and only when the saved page is on the same website the account would have opened on.
 
+## Added in v67
+
+- **Unzipping no longer opens anything by itself.** The first extraction of a zip just adds the folder to the Downloads list (with Explore). Pressing the zip's button again once it is extracted still opens the folder, and "Extract, open the folder and delete zip" still opens it, since you asked for that.
+- **Clicking a folder's name in Downloads opens the folder explorer.** The old behaviour is in the right-click menu as "Open in the system file manager" (and "Explore here" is there too).
+- **Clicking a file's name in the explorer opens it in the system app** (programs and scripts are shown in their folder, never run). The text/picture viewer is now "View here" in the right-click menu.
+- **Row buttons in the explorer** (on hover or keyboard focus, at the right end of each row): Open in the system app, Rename, Copy path, Show in folder, and for `.html`/`.htm` files "Open in a new tab".
+- **Rename in the explorer:** F2 or the Rename button. The base name is selected. Enter confirms, Esc cancels. A name that is already used is refused (nothing is overwritten), and a name can't contain slashes or leave the folder.
+- **HTML in a new tab:** the file opens as a page in a new website tab with its own empty session. The opened folder is served read-only on the loopback address under a random 128-bit path (`src/localsite.js`), so the page's relative pictures, styles and scripts work and it never gets `file://` access. A wrong Host header or token, `..`, and POST requests are refused. The tab is a normal website tab: it stays until you close it, and after a restart it needs closing because the server is gone.
+- **Back to where a file came from:** a download now remembers the account (session) and the page address (origin and path only) it started from. Right-click any download, or any file in the explorer (which uses the source of the folder's download), for: From: website · account, Go to that account's tab, Open its page in that account, Copy the page address. Downloads from before v67 say "Source account not recorded".
+
+## Added in v66
+
+- **Folder explorer in the Downloads panel.** A folder row (an extracted zip, say) has an **Explore** button. The panel then shows that folder only: a path bar with an up button, folders first, then files, with size and date. Click a folder to go in. Ctrl/Shift+click selects several files. Esc, Backspace or Alt+Left go back one step. You cannot go above the folder you opened, and a link that leads outside it is shown greyed out and never followed. Big folders load 400 entries at a time ("Show more").
+- **Drag into websites.** Drag a file (or the selected files) from the explorer onto a page's upload area. It is the same native file drag the download rows use. Folders cannot be dragged.
+- **Viewers.** Click a text file to read it in the panel (monospaced, wrapped, the first 256 KB of a big file, with a note). Click a picture (PNG, JPG, GIF, WebP, SVG, BMP, ICO) to see it fitted to the panel; click it again for actual size. Binary files and pictures over 12 MB offer "Open in app" (programs and scripts are shown in their folder, never run).
+- **Copy.** Text: Copy all, Copy selection (or Ctrl+C). Picture: Copy image (as a PNG). Both: Copy path. Right-click a row for Open in the system app, Copy path and Show in folder.
+- Reading happens in the main process (`src/explorer.js`), which checks every path against the real opened folder, links followed. The panel only receives names, sizes, dates, text and picture data.
+- Not included: copying the file itself to the clipboard (it can't be checked here on Windows).
+
+## Added in v65
+
+- **Rename the existing file automatically (Settings, General, Downloads).** Off by default. When on, a download whose name is taken takes the plain name as soon as it finishes, and the older file becomes `name (1).ext`. Renaming a file by hand to a taken name does the same.
+- **Revert replaces "Rename existing?".** With the setting on, the row says "Renamed existing" with a **Revert** button, with the same 6-second timing. Revert puts both names back. It works until the app is closed, since the pairing is kept in memory.
+- If the automatic swap cannot be done (the old file is open elsewhere, or the plain name belongs to a download still arriving), the file keeps its numbered name, the row says why, and nothing is lost.
+
+## Added in v64
+
+- **Zip again:** a folder row in Downloads (for example one made by "Extract, open the folder, then delete the zip") has a Zip again button. It writes `<folder>.zip` beside the folder (never overwriting: `name (1).zip` when taken) and adds it to the list as a normal zip download. The folder is kept. The zip holds the folder as its single top-level entry, so extracting it gives the same folder back. Symbolic links are skipped, a file over 4 GiB is refused (plain zip, `src/zipwrite.js`), and the zip is written to a hidden temporary name first, so a failure leaves nothing behind.
+- **Recorder box:** while recording or picking steps for a timed action, the steps box is its own window above the page (`src/ui/recorder.*`, `recView`/`placeRec` in `main.js`), no longer a bar in the accounts panel. Drag it by its title bar (or focus the title bar and use the arrow keys; Shift moves further). It remembers where you left it (`recX`/`recY`), opens at the top right of the page the first time, stays inside the window, and is hidden while another account or a dialog is showing. Stop and Discard, the recent steps, and (while picking) Add text and Add key are in the box.
+
+## Added in v63
+
+- **Collapsed accounts column, header:** pointing at the selected tab button makes the other header buttons come out to its right as icons only (their names are tooltips). It replaces the stacked card with names from v61.
+- **Scroll wheel over a collapsed avatar** scrolls the accounts list (the hover card is a window above the list and used to swallow the wheel). The card follows to the row now under the pointer.
+- **Delete this page's note:** pointing at (or tabbing to) the page-note button (Hide / Unhide states) slides a delete icon out over the address box, to its left. Pressing it deletes the page's note and shows a toast with Undo (7 seconds; the note returns where it was, hidden or not).
+
+## Added in v62
+
+- **Downloads with a name that is already taken:** the file is still saved as "name (1).ext", and when it has finished its row says "File exists" with "Rename existing?", the same as after a rename that clashes. Pressing it gives this file the name the site asked for and renames the old file to "name (1).ext". Nothing is overwritten or deleted. The offer goes away 6 seconds after the pointer leaves the row (or at once when used), and is shown once per download. (The wanted name is kept in memory only.)
+- **Highlight submenu:** Clear highlight is the first item (greyed out when the account has no highlight), then the colours.
+
+## Added in v61
+
+- **Accounts button is a three-state toggle:** hidden, then collapsed (avatars), then expanded, then hidden again. The picture shows the state and the tooltip says what a press does. The expanded width is remembered.
+- **Collapsed panel header:** only the selected tab shows. Pointing at it (or tabbing to it) draws the whole header above the page with each button named: Accounts, All notes, Open closed accounts, Back, Forward.
+- **All notes opens the panel out:** the list cannot be read in the avatar column, so a collapsed panel is drawn expanded while it shows. Choosing Accounts again (or a note, or stepping to an account) puts it back exactly as it was, collapsed or not. Nothing is saved for the temporary width.
+- **Timed action badge stays** in the collapsed column and on the grown row (it was hidden when collapsed).
+- **An account that opens starts on its first note with a link** (a link still on the website). Other accounts open where they left off.
+- **Highlight is a submenu** of the account menu: the standard colours, the colours used lately, Other colour… (the full window) and Clear highlight. Clear highlight is no longer in the main menu. A colour chosen there keeps the alarm's time and sound.
+- **Developer console:** the Styles / Computed / Layout rail now sits beside the pane it controls (DevTools forced its pane into a column, so the rail was above it and the content squeezed underneath). The checks that watch the console no longer search the whole DevTools page twice a second (they remember what they found), which is what made a page's HTML slow to appear; they also run every 250 ms (was 500) and never overlap.
+
+## Added in v60
+
+- **The accounts panel collapses to avatars.** Drag its edge narrower than 140 px and it snaps to a 64 px column of avatars (the arrow keys on the edge step between collapsed and the 180 px minimum). The names stay in the page for screen readers. Over 140 px it is the full list again, at least 180 wide.
+- **Hover or Tab to an avatar and that row grows to the right** over the page, showing the name and status, like the developer console's icon column. The avatar does not move. Click selects the account, right-click is the account menu, and the notes window opens beside the grown row. It goes away when the pointer leaves the row or the row, checked against the pointer's real place on screen. The grown row is drawn by a window above the page (`ui/minirow.html`), since the page covers the app's own page.
+- **The unassigned session's avatar is the same size as the others** (34 px, with the same row spacing).
+- **No empty window when the console opens.** DevTools asks for a window of its own for the device toolbar's frame; that request is now refused, so no window is made at all (v57 and v59 hid it instead; that code is gone).
+
+## Added in v59
+
+- **Developer console icon in the toolbar,** after Search. It opens and closes the console like F12 (docked or in its own window, per the setting) and is highlighted while it is open. F12 and Ctrl+Shift+I still work. "Developer console" is removed from the three-dot menu.
+- **Error count.** A red number on the icon's corner shows how many errors the page in front has logged since it loaded (failed requests and uncaught exceptions count; 99+ above 99). It starts again at zero on a new page load or reload, and follows you from account to account. The tooltip says the number in words.
+- **Fix: the empty window no longer flashes** when the console docks. The stray device-mode window is now made see-through and moved off-screen as soon as it is created, instead of being hidden a moment after it appears.
+
+## Added in v58
+
+- **Fix: the copied time or date offer now appears over the page.** It used to be a card in the app's own page, which sits underneath the account's page, so it only showed when something (like opening Timed actions) hid the page. It is now a small window above the page (the same kind as the download and password boxes), bottom left, for about 20 seconds.
+- **Update button for a time as well as a date.** Copy text with a time and, if the account has a timed action, the offer says "Update the timed action for … to run at 7:45 PM on this page?". **Update timed action** sets it and saves the page address in front as its page. A daily or chosen-days action keeps its days and changes its time; a one-off moves to the next time that clock time comes round (today, or tomorrow if it has passed). A date still moves it to that date (once).
+- **Edit…** (or **Open Timed actions** when there is no timed action yet) opens Timed actions with the time and date filled in.
+
+## Added in v57
+
+- **Fix: an empty "DevTools" window no longer appears** when the console docks. Chromium makes a second window for its device toolbar; it is now kept hidden while the dock is open.
+- **Hover names on the icon column.** Hover (or Tab to) an icon and only that button grows to the right, over the console, to show its name. The icon does not move and the 44 px column does not change. It narrows again just after the pointer leaves. Works for the panels, Select element, Device toolbar, Settings, Undock and Close.
+- **Elements sub-tabs as a rail.** In the Elements panel, Styles, Computed, Layout, Event Listeners, DOM breakpoints, Properties and Accessibility become a column of icons down the left of that pane, with the same grow-on-hover names. If DevTools' layout is not recognised, its own tabs stay.
+- **New notes go to the top** of the notes list (hover window and All notes). Existing notes keep their order; the notes window scrolls to the top after you add one.
+
 ## Added in v56
 
 - **Copy a date, get an offer.** Copy text containing a date (14 Dec, Mon 14th December 2026, 14/12/2026 day first, 2026-12-14, today, tomorrow) in the page and a card appears. If the account already has a timed action, it asks "Update the timed action for … to run then on this page?" **Update** moves it to that date and time (once), keeps its steps and run log, and saves the page in front as its page. **Edit…** opens Timed actions with the date and time filled in. If the copied text has no time, the action's own time is kept. A date that has already passed is not offered. With no timed action, the card offers to open Timed actions with the date filled in.

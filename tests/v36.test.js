@@ -110,6 +110,6 @@ test('the alarm overlay: No time / In / At, a time picker, Reuse list, saved as 
   const ui = read('src/ui/ui.js'), main = read('src/main.js');
   for (const a of ["['none', 'No time']", "['in', 'In']", "['at', 'At']", "class: 'timebox'", "'Reuse an alarm'", 'Alarm.use12h()', "`Alarm: ${s.label}`"]) assert.ok(ui.includes(a), a);
   assert.ok(ui.includes('const start = live ? Alarm.clockOf(cur.at)'), 'an existing alarm is shown as its time, not as minutes left');
-  assert.ok(main.includes("'Alarm…'") && main.includes("'Highlight…'"));
+  assert.ok(main.includes("'Alarm…'") && main.includes("label: 'Highlight', submenu"));
   assert.ok(!/Alarm and colour/.test(ui + main + read('src/ui/settingsindex.js')), 'the old name is gone');
 });

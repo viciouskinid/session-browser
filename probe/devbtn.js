@@ -1,0 +1,32 @@
+// Real Electron: the toolbar developer console icon, its error badge, and no flash of the stray window. Run: SB_TEST=1 NODE_PATH=$(npm root -g) xvfb-run -a node probe/devbtn.js
+const { _electron } = require('playwright-core'); const path = require('path'), fs = require('fs'), os = require('os'), http = require('http');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  const srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(q.url.startsWith('/err') ? '<h1>e</h1><script>console.error("one");console.error("two");setTimeout(()=>console.error("three"),300)</script>' : '<h1>ok</h1>'); });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${srv.address().port}/`;
+  const app = await _electron.launch({ args: ['--no-sandbox', '--disable-gpu', path.join(__dirname, '..'), `--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), 'sbbtn-'))}`], env: { ...process.env, SB_TEST: '1' } });
+  const ev = f => app.evaluate(({ BrowserWindow, app }, a) => eval(a), f);
+  const ok = (n, c, x) => { console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' ' + JSON.stringify(x) : '')); if (!c) process.exitCode = 1; };
+  await sleep(3500);
+  await ev(`globalThis.__w = []; app.on('browser-window-created', (e, w) => { const r = { shows: [], opacity: null }; globalThis.__w.push(r); w.on('show', () => r.shows.push(w.getOpacity())); w.once('ready-to-show', () => { r.rts = w.isVisible(); r.opacity = w.getOpacity(); }); });`);
+  const wsId = await ev(`global.__sb.actions.addWorkspace('', ${JSON.stringify(base + 'err')})`); await sleep(3500);
+  const ui = s => ev(`global.__sb.win().webContents.executeJavaScript(${JSON.stringify(s)})`);
+  const badge = async () => ui(`(()=>{const b=document.getElementById('devbadge'); return {hidden:b.hidden, text:b.textContent, pressed:document.getElementById('devbtn').getAttribute('aria-pressed')}})()`);
+  let b = await badge(); ok('badge shows the page\'s 3 errors', !b.hidden && b.text === '3' && b.pressed === 'false', b);
+  const order = await ui(`[...document.querySelectorAll('#toolbar > button')].map(x=>x.id).join(',')`); ok('the icon sits by Downloads and Search', /downloads,searchbtn,devbtn,keys/.test(order), order);
+  await ui(`document.getElementById('devbtn').click()`); await sleep(4000);
+  b = await badge(); ok('icon is pressed while the console is docked', b.pressed === 'true', b);
+  const w = await ev(`globalThis.__w`);
+  ok('no stray window was ever visible: shown ones were see-through', w.every(r => r.shows.every(o => o === 0) && r.rts !== true), w);
+  ok('only the app window is visible', (await ev(`BrowserWindow.getAllWindows().filter(w => w.isVisible()).length`)) === 1);
+  await ui(`document.getElementById('devbtn').click()`); await sleep(2000);
+  b = await badge(); ok('clicking again closes it, icon not pressed', b.pressed === 'false' && !(await ev(`!!global.__sb.devState()`)), b);
+  await ev(`global.__sb.actions.addWorkspace('', ${JSON.stringify(base + 'fine')})`); await sleep(3000);
+  b = await badge(); ok('a page with no errors shows no number', b.hidden, b);
+  await ev(`global.__sb.actions.selectWorkspace(${JSON.stringify(wsId)})`); await sleep(1500);
+  b = await badge(); ok('switching back shows that page\'s count', !b.hidden && b.text === '3', b);
+  await ev(`global.__sb.views.get(global.__sb.snapshot().sessions.find(s=>s.workspaceId===${JSON.stringify(wsId)}).id).webContents.reload()`); await sleep(3500);
+  b = await badge(); ok('a reload starts the count again (3 again, not 6)', b.text === '3', b);
+  const menu = await ev(`require('./src/contextmenu').buildMainMenu({hasPage:true,canSuggest:true,hasView:true},{}).map(i=>i.label).join('|')`).catch(() => null);
+  await app.close(); srv.close();
+})().catch(e => { console.error(e); process.exit(1); });

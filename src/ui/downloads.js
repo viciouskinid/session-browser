@@ -77,6 +77,11 @@ function clashRelease(id) { const c = conflicts.get(id); if (c) { clearTimeout(c
 async function swapNames(id) {
   const c = conflicts.get(id); if (!c) return;
   clearTimeout(c.timer); conflicts.delete(id);
+  if (c.auto) {   // v65: Revert
+    const r = await sb.invoke('dl:revertnames', id);
+    if (!r.ok) say(r.error); else if (r.value && r.value.other) say(`This file is now ${r.value.name}. The other file is now ${r.value.other}.`);
+    render(); return;
+  }
   const r = await sb.invoke('dl:swapnames', id, c.wanted);
   if (!r.ok) say(r.error); else if (r.value && r.value.other) say(`This file is now ${r.value.name}. The other file is now ${r.value.other}.`);
   render();
@@ -96,9 +101,9 @@ function row(d) {
     d.isDir ? el('div', { class: 'tile folder', 'aria-hidden': 'true' }, icon('folder')) : el('div', { class: 'tile', style: `background:hsl(${hue(ext(d.name))} 40% 40%)`, 'aria-hidden': 'true' }, ext(d.name)),
     !running ? el('button', { type: 'button', class: 'rm', title: 'Remove from list (the file is kept)', 'aria-label': 'Remove from list (the file is kept)', onclick: () => act('dl:remove', d.id) }, icon('x')) : null,
     el('div', { class: 'body' },
-      renaming === d.id ? renameBox(d) : el('button', { class: 'name', title: d.risky ? d.name + ' (programs and scripts are shown in their folder, never run from here)' : d.isDir ? d.name + ' (click to open the folder)' : d.name, disabled: !usable, onclick: () => act(d.risky ? 'dl:show' : 'dl:open', d.id) }, d.name),
-      el('div', { class: 'stat' + (st.err ? ' err' : '') }, st.text, conflicts.has(d.id) ? [' · ', el('span', { class: 'clash', role: 'alert' }, 'File exists')] : null),
-      conflicts.has(d.id) ? el('button', { type: 'button', class: 'swap', title: `Give this file the name “${conflicts.get(d.id).wanted}” and rename the file that already has it to “${d.name}”`, onclick: () => swapNames(d.id) }, 'Rename existing?')
+      renaming === d.id ? renameBox(d) : el('button', { class: 'name', title: d.risky ? d.name + ' (programs and scripts are shown in their folder, never run from here)' : d.isDir ? d.name + ' (click to explore the folder here; right-click for the system file manager)' : d.name, disabled: !usable, onclick: () => d.isDir ? exploreOpen(d.id) : act(d.risky ? 'dl:show' : 'dl:open', d.id) }, d.name),
+      el('div', { class: 'stat' + (st.err ? ' err' : '') }, st.text, conflicts.has(d.id) ? [' · ', el('span', { class: 'clash' + (conflicts.get(d.id).auto ? ' auto' : ''), role: 'alert' }, conflicts.get(d.id).auto ? 'Renamed existing' : 'File exists')] : null),
+      conflicts.has(d.id) ? el('button', { type: 'button', class: 'swap', title: conflicts.get(d.id).auto ? `Put the names back: this file becomes “${conflicts.get(d.id).revertTo}” and the other file gets “${d.name}” again` : `Give this file the name “${conflicts.get(d.id).wanted}” and rename the file that already has it to “${d.name}”`, onclick: () => swapNames(d.id) }, conflicts.get(d.id).auto ? 'Revert' : 'Rename existing?')
       : when ? el('time', { class: 'when', datetime: when.iso, title: when.title }, (d.state === 'completed' ? '' : d.state === 'progressing' ? 'Started ' : '') + when.text) : null,
       running ? el('div', { class: 'bar' + (pct == null ? ' unknown' : '') + (d.paused ? ' paused' : ''), role: 'progressbar', 'aria-label': 'Download progress', 'aria-valuemin': '0', 'aria-valuemax': '100', ...(pct == null ? {} : { 'aria-valuenow': String(pct) }), style: pct == null ? '' : `--p:${pct}%` }, el('i')) : null,
       el('div', { class: 'acts' },
@@ -106,12 +111,15 @@ function row(d) {
         running ? ibtn('cancel', 'Cancel download', () => act('dl:cancel', d.id), 'danger') : null,
         !running && d.state === 'interrupted' && d.canResume ? ibtn('play', 'Resume', () => act('dl:resume', d.id)) : null,
         // Finished files keep every icon in the same place: a missing action leaves a blank space, so the buttons line up row to row.
-        usable && d.isZip ? ibtn('zip', d.extracting ? 'Extracting…' : d.extracted ? 'Open the extracted folder' : 'Extract next to the zip, then open the folder', () => act('dl:extract', d.id), d.extracting ? 'busy' : '') : (usable ? blank() : null),
-        usable && d.isZip ? ibtn('zipdel', 'Extract, open the folder, then delete the zip (to the Recycle Bin / Trash)', () => act('dl:extract', d.id, { deleteAfter: true }), 'danger') : (usable ? blank() : null),
+        // v64: a folder row has "Zip again" in the first of the two zip slots (so rows still line up)
+        usable && d.isDir ? ibtn('zipup', d.zipping ? 'Zipping…' : 'Zip this folder again (next to it; the folder is kept)', () => act('dl:zipfolder', d.id), d.zipping ? 'busy' : '')
+          : usable && d.isZip ? ibtn('zip', d.extracting ? 'Extracting…' : d.extracted ? 'Open the extracted folder' : 'Extract next to the zip', () => act('dl:extract', d.id), d.extracting ? 'busy' : '') : (usable ? blank() : null),
+        usable && d.isDir && !d.zipping ? ibtn('explore', 'Explore this folder here: browse it, view text and pictures, drag files into pages', () => exploreOpen(d.id))
+          : usable && d.isZip ? ibtn('zipdel', 'Extract, open the folder, then delete the zip (to the Recycle Bin / Trash)', () => act('dl:extract', d.id, { deleteAfter: true }), 'danger') : (usable ? blank() : null),
         usable ? ibtn('folder', 'Show in folder', () => act('dl:show', d.id)) : null,
         d.hasLink ? ibtn('link', 'Copy download link', () => copyLink(d)) : (usable ? blank() : null),   // available while downloading and after, even if the file is gone
-        usable && !d.extracting ? ibtn('rename', 'Rename', () => startRename(d.id)) : (usable ? blank() : null),
-        usable && !d.extracting ? ibtn('trash', d.isDir ? 'Delete the folder (it goes to the Recycle Bin / Trash)' : 'Delete the file (it goes to the Recycle Bin / Trash)', () => act('dl:delete', d.id), 'danger') : (usable ? blank() : null))));
+        usable && !d.extracting && !d.zipping ? ibtn('rename', 'Rename', () => startRename(d.id)) : (usable ? blank() : null),
+        usable && !d.extracting && !d.zipping ? ibtn('trash', d.isDir ? 'Delete the folder (it goes to the Recycle Bin / Trash)' : 'Delete the file (it goes to the Recycle Bin / Trash)', () => act('dl:delete', d.id), 'danger') : (usable ? blank() : null))));
 }
 
 // Footer: the combined speed of everything that is downloading right now.
@@ -148,9 +156,10 @@ async function finishRename(id, save) {
   if (save && item && draft.trim() && draft.trim() !== item.name) {
     const r = await sb.invoke('dl:rename', id, draft.trim());
     if (!r.ok) say(r.error);
-    else if (r.value && r.value.conflict) {
+    else if (r.value && (r.value.conflict || r.value.auto)) {
       const old = conflicts.get(id); if (old) clearTimeout(old.timer);
-      conflicts.set(id, { wanted: r.value.wanted, final: r.value.name, timer: null });
+      conflicts.set(id, { wanted: r.value.wanted, final: r.value.name, auto: !!r.value.auto, revertTo: r.value.revertTo, timer: null });
+      if (r.value.autoError) say('Could not rename the existing file automatically: ' + r.value.autoError);
       // The pointer is normally over the row (the name was just edited there). If it is not, the count starts now.
       requestAnimationFrame(() => { const el0 = [...document.querySelectorAll('.dl')].find(x => x.matches(':hover')); if (!el0 || !el0.querySelector('.clash')) clashRelease(id); });
     } else conflicts.delete(id);
@@ -158,6 +167,7 @@ async function finishRename(id, save) {
   render();
 }
 sb.on('dl-rename', id => startRename(id));
+sb.on('dl-explore', id => exploreOpen(id));   // v67: the right-click "Explore here"
 
 function render() {
   renderFoot();
@@ -184,7 +194,18 @@ window.addEventListener('keydown', e => {
   if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j')) { e.preventDefault(); sb.invoke('dl:hide'); }
 });
 $('#close').onclick = () => sb.invoke('dl:hide');
-sb.on('downloads', p => { P = p; render(); });
+// v62: a download that had to be saved as "name (1).ext" gets the same "File exists" and "Rename existing?" as a rename that clashes, once, when it has finished.
+const clashSeen = new Set();
+function noteDownloadClashes() {
+  for (const d of P.items) {
+    if (d.state !== 'completed' || clashSeen.has(d.id) || !(d.wanted || d.autoSwap)) continue;
+    clashSeen.add(d.id); conflicts.set(d.id, d.autoSwap ? { wanted: d.name, final: d.name, auto: true, revertTo: d.autoSwap, timer: null } : { wanted: d.wanted, final: d.name, timer: null });
+    if (d.autoFail) say('Could not rename the existing file automatically: ' + d.autoFail);
+    if (document.visibilityState === 'visible') requestAnimationFrame(() => { const el0 = [...document.querySelectorAll('.dl')].find(x => x.matches(':hover')); if (!el0 || !el0.querySelector('.clash')) clashRelease(d.id); });   // the count starts when the pointer is not on the row
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') for (const [id, c] of conflicts) if (!c.timer) clashRelease(id); });   // it was finished while this panel was hidden: the count starts when it is seen
+sb.on('downloads', p => { P = p; noteDownloadClashes(); render(); });
 sb.on('side-note', say);   // messages from the row menu (for example after Copy download link)
 sb.invoke('dl:list').then(r => { if (r.ok) { P = r.value; render(); } });
 

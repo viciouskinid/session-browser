@@ -36,7 +36,7 @@ function openSettings(cat) {
   const takeBy = (kids, test) => kids.filter(k => test(sidOf(k)));
   const page = (title, intro, kids) => fill(content, el('h4', {}, title), intro ? el('p', { class: 'shint' }, intro) : null, ...kids);
   function drawGeneralPage() { const k = capture(drawGeneral); window.tkLogRefresh = null;
-    page('General', 'How new tabs start, how the address bar searches, new windows from pages, and downloads.', takeIds(k, ['home', 'engine', 'sameSiteOpen', 'devDock', 'peakSpeed', 'downloadDir'])); }
+    page('General', 'How new tabs start, how the address bar searches, new windows from pages, and downloads.', takeIds(k, ['home', 'engine', 'sameSiteOpen', 'devDock', 'peakSpeed', 'autoRename', 'downloadDir'])); }
   function drawSpellingPage() { const k = capture(drawGeneral); window.tkLogRefresh = null;
     page('Spelling and words', 'Red underlines, suggestions, your own words, and looking words up.', takeIds(k, ['spellLanguage', 'customWords', 'hoverSpell', 'dblSpell', 'spellLog', 'synonymLookup', 'dictionarySource'])); }
   function drawTasksPage() { const k = capture(drawGeneral);
@@ -209,6 +209,7 @@ function openSettings(cat) {
             el('div', { class: 'shint' }, `Reached ${new Date(peak.at).toLocaleString()}${peak.name ? ' while downloading ' + peak.name : ''}. It is the speed averaged over a few seconds, not a single burst.`),
             el('div', { class: 'srow' }, el('button', { type: 'button', class: 'btn', onclick: async () => { await save({ maxDownloadSpeed: null }); redraw(); } }, 'Reset record')))
           : el('div', { class: 'shint' }, 'Nothing recorded yet. The fastest speed of any download is kept here, with its date and time.')),
+      check({ class: 'sfield', 'data-sid': 'autoRename' }, 'autoRenameExisting', 'When a name is already taken, rename the existing file automatically', 'Off by default: a new file is saved as “name (1)” and the list offers “Rename existing?”. On: the new file (or the file you rename) takes the name straight away, the old file becomes “name (1)”, and the list offers Revert.', !!ui().autoRenameExisting),
       el('div', { class: 'sfield', 'data-sid': 'downloadDir' }, el('div', { class: 'slabel' }, 'Download folder'),
         el('div', { class: 'sdir', title: S.downloadDir || '' }, S.downloadDir || ''),
         el('div', { class: 'shint' }, isDefault ? 'The default: a folder named after the application inside your Downloads folder. It is created when the first file arrives.' : 'A folder you chose.'),

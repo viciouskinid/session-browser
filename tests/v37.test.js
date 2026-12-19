@@ -17,7 +17,7 @@ test('Open closed accounts: batches of 15, only accounts that are not open, new 
 
 test('menu labels: a real & is written && so Windows does not treat it as a shortcut marker', () => {
   const main = read('src/main.js');
-  assert.ok(main.includes("label: 'Alarm…'") && main.includes("label: 'Highlight…'") && main.includes("label: 'Clear alarm'") && main.includes("label: 'Clear highlight'"));
+  assert.ok(main.includes("label: 'Alarm…'") && main.includes("label: 'Highlight', submenu") && main.includes("label: 'Clear alarm'") && main.includes("label: 'Clear highlight'"));
   assert.ok(!/label: '[^']*[^&]&[^&][^']*'/.test(main), 'no other menu label has a single &');
 });
 

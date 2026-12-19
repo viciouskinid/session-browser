@@ -8,6 +8,7 @@ const { randomUUID } = require('crypto');
 const { EventEmitter } = require('events');
 const { extractZip } = require('./extract');
 
+const { zipFolder } = require('./zipwrite');
 const isZip = n => /\.zip$/i.test(String(n));
 const RISKY = /\.(exe|msi|bat|cmd|com|scr|ps1|vbs|vbe|js|jse|wsf|hta|jar|lnk|reg|dll|cpl|app|command|sh|pkg|dmg|appimage)$/i;
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
@@ -24,7 +25,7 @@ function uniquePath(dir, name, taken, isDir = false) {
   for (let i = 1; taken(p); i++) p = path.join(dir, `${stem} (${i})${ext}`);
   return p;
 }
-const plain = r => ({ id: r.id, name: r.name, path: r.path, host: r.host, link: r.link || null, total: r.total, received: r.received,
+const plain = r => ({ id: r.id, name: r.name, path: r.path, host: r.host, link: r.link || null, sessionId: r.sessionId || null, page: r.page || null, total: r.total, received: r.received,
   state: r.state, startedAt: r.startedAt, endedAt: r.endedAt, ...(r.isDir ? { isDir: true, extractedFrom: r.extractedFrom || null } : {}) });
 
 // Total size of a folder, for the folder entry. Capped so a huge tree cannot stall the app.
@@ -42,20 +43,21 @@ async function dirBytes(dir, cap = 100000) {
 }
 
 class DownloadManager extends EventEmitter {
-  constructor({ store, dir, shell }) {
+  constructor({ store, dir, shell, sourceOf }) {
     super();
-    this.store = store; this.dir = dir; this.shell = shell;
+    this.store = store; this.dir = dir; this.shell = shell; this.sourceOf = sourceOf || null;
     this.items = new Map(); this.live = new Map(); this.reserved = new Set(); this.timer = null;
     this.maxDirty = false; this.maxTimer = null;
     for (const d of [...store.data.downloads].reverse())   // anything unfinished when the app last closed did not finish
       this.items.set(d.id, { ...d, state: d.state === 'progressing' ? 'interrupted' : d.state, paused: false, canResume: false, speed: 0, missing: false });
   }
 
-  attach(ses) { ses.on('will-download', (_e, item) => this.add(item)); }
+  attach(ses) { ses.on('will-download', (_e, item, wc) => this.add(item, wc)); }
 
-  add(item) {
+  add(item, wc) {
     try { fs.mkdirSync(this.dir, { recursive: true }); } catch {}
-    const savePath = uniquePath(this.dir, safeName(item.getFilename()), p => this.reserved.has(p) || fs.existsSync(p));
+    const wantedName = safeName(item.getFilename());
+    const savePath = uniquePath(this.dir, wantedName, p => this.reserved.has(p) || fs.existsSync(p));
     this.reserved.add(savePath);
     item.setSavePath(savePath);   // no save dialog, like Chrome
     const rec = { id: randomUUID(), name: path.basename(savePath), path: savePath, host: hostOf(item.getURL()),
@@ -63,6 +65,10 @@ class DownloadManager extends EventEmitter {
       samples: 0,
       total: Math.max(0, item.getTotalBytes()), received: 0, state: 'progressing', paused: false, canResume: false,
       speed: 0, startedAt: Date.now(), endedAt: null, missing: false };
+    // v67: the account (session) and page the download started from, so a right-click can lead back to them. The page keeps origin and path only.
+    try { const src = this.sourceOf && wc ? this.sourceOf(wc) : null; if (src) { rec.sessionId = src.sessionId || null; rec.page = keptLink(src.page); } } catch {}
+    // v62: the name the site asked for, kept (in memory only) when the file had to be saved as "name (1).ext", so the row can offer "Rename existing?" like after a rename
+    if (path.basename(savePath) !== wantedName) rec.wanted = wantedName;
     this.items.set(rec.id, rec); this.live.set(rec.id, item);
     let lastT = Date.now(), lastB = 0;
     item.on('updated', (_e, state) => {
@@ -84,6 +90,8 @@ class DownloadManager extends EventEmitter {
       this.live.delete(rec.id); this.reserved.delete(savePath);
       this.store.upsertDownload(plain(rec));   // saves the whole file, including a pending peak-speed record
       this.maxDirty = false; clearTimeout(this.maxTimer); this.maxTimer = null;
+      // v65: with "rename the existing file automatically" on, a download that had to be saved as "name (1).ext" takes its plain name now (Revert undoes it)
+      if (state === 'completed' && rec.wanted && this._auto()) { try { this._autoSwap(rec, rec.wanted, rec.name); } catch (e) { rec.autoFail = e.message; } }
       this._changed(true); this.emit('done', rec);
     });
     this._changed(true); this.emit('started', rec);
@@ -117,7 +125,7 @@ class DownloadManager extends EventEmitter {
   async deleteFile(id) {
     const r = this.items.get(id);
     if (!r || r.state !== 'completed') throw new Error('Only a finished download can be deleted.');
-    if (r.extracting) throw new Error('Wait until the zip has finished extracting.');
+    if (r.extracting || r.zipping) throw new Error('Wait until the zip has finished.');
     if (fs.existsSync(r.path)) await this.shell.trashItem(r.path);
     this.items.delete(id); this.store.removeDownload(id); this._changed(true);
     return r.name;
@@ -148,11 +156,16 @@ class DownloadManager extends EventEmitter {
     if (name === r.name) return { name: r.name, wanted: name, conflict: false };
     const dir = path.dirname(r.path), wanted = path.join(dir, name), own = r.path.toLowerCase();
     const conflict = wanted.toLowerCase() !== own && fs.existsSync(wanted);
+    let autoError = '';
+    if (conflict && this._auto()) {   // v65: this file takes the name, the file that had it takes this file's old name; Revert puts both back
+      const prev = r.name;
+      try { this._autoSwap(r, name, prev); return { name: r.name, wanted: name, conflict: false, auto: true, revertTo: prev }; } catch (e) { autoError = e.message; }
+    }
     const dest = conflict ? uniquePath(dir, name, p => p.toLowerCase() !== own && fs.existsSync(p), !!r.isDir) : wanted;
     if (dest.toLowerCase() !== own) fs.renameSync(r.path, dest);   // (typing the name this file already has, with a clash, changes nothing)
     r.path = dest; r.name = path.basename(dest); r.missing = false;
     this.store.upsertDownload(plain(r)); this._changed(true);
-    return { name: r.name, wanted: name, conflict };
+    return { name: r.name, wanted: name, conflict, autoError };
   }
   rename(id, newName) { return this.renameDetailed(id, newName).name; }
   _finished(id) {
@@ -161,6 +174,24 @@ class DownloadManager extends EventEmitter {
     if (r.extracting) throw new Error('Wait until the zip has finished extracting.');
     if (!fs.existsSync(r.path)) { r.missing = true; this._changed(true); throw new Error('The file was moved or deleted.'); }
     return r;
+  }
+  // v65: the setting "rename the existing file automatically" (off by default)
+  _auto() { return !!(this.store.data.ui && this.store.data.ui.autoRenameExisting); }
+  // Swaps at once, and remembers (in memory only) what to put back. It refuses when the plain name belongs to a download that is still arriving.
+  _autoSwap(r, wantName, revertTo) {
+    const want = path.join(path.dirname(r.path), safeName(wantName)).toLowerCase();
+    for (const id of this.live.keys()) { const x = this.items.get(id); if (x && x !== r && x.path && x.path.toLowerCase() === want) throw new Error('Another download is still being saved under that name.'); }
+    const out = this.swapNames(r.id, wantName);
+    r.autoSwap = { revertTo }; r.autoFail = '';
+    return out;
+  }
+  // Revert: this file goes back to the name it had, and the other file gets its own name back.
+  revertNames(id) {
+    const r = this._finished(id);
+    if (!r.autoSwap) throw new Error('There is nothing to revert for this file.');
+    const back = r.autoSwap.revertTo; r.autoSwap = null;
+    try { const out = this.swapNames(id, back); r.wanted = null; return out; }
+    catch (e) { r.autoSwap = { revertTo: back }; throw e; }
   }
   // "Rename existing?": this file takes the name that was asked for, and the file that already had that name takes this file's current name
   // (the "name (1).ext" it was given). Nothing is overwritten or deleted. If the other file is also in the list, its entry follows it.
@@ -177,7 +208,7 @@ class DownloadManager extends EventEmitter {
     catch { try { fs.renameSync(mine, want); fs.renameSync(tmp, mine); } catch { /* best effort */ } throw new Error('Could not finish the swap. Nothing was changed.'); }
     const other = [...this.items.values()].find(x => x !== r && x.path && x.path.toLowerCase() === want.toLowerCase());
     if (other) { other.path = mine; other.name = path.basename(mine); other.missing = false; this.store.upsertDownload(plain(other)); }
-    r.path = want; r.name = path.basename(want); r.missing = false; this.store.upsertDownload(plain(r)); this._changed(true);
+    r.path = want; r.name = path.basename(want); r.missing = false; r.wanted = null; this.store.upsertDownload(plain(r)); this._changed(true);
     return { name: r.name, other: path.basename(mine), otherInList: !!other };
   }
   // "Open extracted" for a zip: extracts next to the zip (once), then opens the folder. Asking again just opens the folder.
@@ -190,6 +221,21 @@ class DownloadManager extends EventEmitter {
     r.extracting = true; this._changed(true);
     try { const out = await extractZip(r.path, path.dirname(r.path)); r.extractedDir = out.dir; r.extractedBytes = out.bytes; return out; }
     finally { r.extracting = false; this._changed(true); }
+  }
+  // v64: "Zip again" for a folder row (a folder that came from a zip, or any folder in the list): <folder>.zip beside it (never overwriting; "name (1).zip" when taken),
+  // added to the list as a finished zip download. The folder is left as it is.
+  async zipFolder(id) {
+    const r = this.items.get(id);
+    if (!r || r.state !== 'completed' || !r.isDir) throw new Error('Only a folder in the list can be zipped.');
+    if (r.zipping) throw new Error('That folder is already being zipped.');
+    if (!fs.existsSync(r.path)) { r.missing = true; this._changed(true); throw new Error('The folder was moved or deleted.'); }
+    r.zipping = true; this._changed(true);
+    try {
+      const out = await zipFolder(r.path, path.dirname(r.path)), now = Date.now();
+      const rec = { id: randomUUID(), name: path.basename(out.path), path: out.path, host: r.host || '', url: '', link: '', sessionId: r.sessionId || null, page: r.page || null, samples: 0, total: out.bytes, received: out.bytes, state: 'completed', paused: false, canResume: false, speed: 0, startedAt: now, endedAt: now, missing: false };
+      this.items.set(rec.id, rec); this.store.upsertDownload(plain(rec));
+      return { name: rec.name, files: out.files, bytes: out.bytes, id: rec.id };
+    } finally { r.zipping = false; this._changed(true); }
   }
   // Moves the zip to the Recycle Bin / Trash (recoverable). Only offered after it was extracted.
   async trashZip(id) {
@@ -218,7 +264,7 @@ class DownloadManager extends EventEmitter {
     const items = [...this.items.values()].sort((a, b) => b.startedAt - a.startedAt).slice(0, 100)
       .map(r => ({ id: r.id, name: r.name, host: r.host, total: r.total, received: r.received, state: r.state, paused: r.paused,
         canResume: r.canResume, speed: r.speed, startedAt: r.startedAt, endedAt: r.endedAt, missing: !!r.missing, openWhenDone: !!r.openWhenDone,
-        hasLink: !!(r.url || r.link), risky: !r.isDir && RISKY.test(r.path), isDir: !!r.isDir, extractedFrom: r.extractedFrom || '', isZip: isZip(r.path), extracting: !!r.extracting, extracted: !!(r.extractedDir && fs.existsSync(r.extractedDir)) }));
+        hasLink: !!(r.url || r.link), risky: !r.isDir && RISKY.test(r.path), isDir: !!r.isDir, extractedFrom: r.extractedFrom || '', isZip: isZip(r.path), wanted: r.state === 'completed' && r.wanted ? r.wanted : '', autoSwap: r.autoSwap ? r.autoSwap.revertTo : '', autoFail: r.autoFail || '', extracting: !!r.extracting, zipping: !!r.zipping, extracted: !!(r.extractedDir && fs.existsSync(r.extractedDir)) }));
     const live = [...this.live.keys()].map(id => this.items.get(id)).filter(Boolean);
     const total = live.reduce((n, r) => n + r.total, 0), got = live.reduce((n, r) => n + r.received, 0);
     return { items, active: live.length, progress: live.length && total ? Math.min(1, got / total) : null };

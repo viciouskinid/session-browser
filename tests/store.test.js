@@ -174,7 +174,7 @@ test('notes: the old single note becomes the first note, and a list can be added
   assert.deepEqual(st.notesOf('s1').map(n => n.text), ['Renew in March']);          // kept
   assert.equal(st.notesOf('s1')[0].at, 5); assert.deepEqual(st.notesOf('s2'), []);
   st.addNote('s1', '  Second  '); st.addNote('s1', 'Third\n\n\n\nline');
-  assert.deepEqual(st.notesOf('s1').map(n => n.text), ['Renew in March', 'Second', 'Third\n\nline']);
+  assert.deepEqual(st.notesOf('s1').map(n => n.text), ['Third\n\nline', 'Second', 'Renew in March']);   // newest first (v57)
   assert.throws(() => st.addNote('s1', '   '), /Type a note/); assert.throws(() => st.addNote('nope', 'x'), /no longer exists/);
   const [a, b, c] = st.notesOf('s1');
   st.editNote('s1', b.id, 'Second (edited)'); assert.equal(st.notesOf('s1')[1].text, 'Second (edited)');
@@ -185,7 +185,7 @@ test('notes: the old single note becomes the first note, and a list can be added
   st.restoreNote('s1', gone.note, gone.index); assert.deepEqual(st.notesOf('s1').map(n => n.id), [c.id, a.id, b.id]);
   assert.throws(() => st.restoreNote('s1', gone.note, 0), /cannot be restored/);     // not twice
   const again = new Store(file);                                                      // saved, and the migration does not repeat
-  assert.deepEqual(again.notesOf('s1').map(n => n.text), ['Third\n\nline', 'Renew in March', 'Second (edited)']);
+  assert.deepEqual(again.notesOf('s1').map(n => n.text), ['Renew in March', 'Third\n\nline', 'Second (edited)']);
   for (let i = 0; i < 250; i++) try { st.addNote('s2', 'n' + i); } catch { break; }
   assert.equal(st.notesOf('s2').length, 200);
   assert.equal(st.addSession('w').notes.length, 0);

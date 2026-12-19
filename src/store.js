@@ -139,7 +139,7 @@ class Store {
     if (!s.notes) s.notes = [];
     const t = cleanNote(text); if (!t) throw new Error('Type a note first.');
     if (s.notes.length >= NOTES_PER_ACCOUNT) throw new Error(`An account can hold ${NOTES_PER_ACCOUNT} notes.`);
-    const n = { id: randomUUID(), text: t, at: Date.now() }; s.notes.push(n); this._save(); return { ...n };
+    const n = { id: randomUUID(), text: t, at: Date.now() }; s.notes.unshift(n); this._save(); return { ...n };   // newest first (v57)
   }
   editNote(id, noteId, text) {
     const s = this.session(id); const n = s && (s.notes || []).find(x => x.id === noteId); if (!n) throw new Error('That note no longer exists.');
@@ -348,13 +348,16 @@ class Store {
     if (patch.themeLight !== undefined && id(patch.themeLight)) ui.themeLight = String(patch.themeLight);
     if (patch.themeDark !== undefined && id(patch.themeDark)) ui.themeDark = String(patch.themeDark);
     const width = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null; };
-    if (patch.sidebarWidth !== undefined && width(patch.sidebarWidth, 180, 460) !== null) ui.sidebarWidth = width(patch.sidebarWidth, 180, 460);
+    for (const k of ['recX', 'recY']) if (Number.isInteger(patch[k])) ui[k] = Math.max(-20000, Math.min(20000, patch[k]));   // v64: where the step recorder's box was left
+    if (patch.sidebarExpandW !== undefined && width(patch.sidebarExpandW, 180, 460) !== null) ui.sidebarExpandW = width(patch.sidebarExpandW, 180, 460);   // v61: the width the accounts panel returns to when expanded again
+    if (patch.sidebarWidth !== undefined && width(patch.sidebarWidth, 64, 460) !== null) ui.sidebarWidth = width(patch.sidebarWidth, 64, 460);
     if (patch.panelWidth !== undefined && width(patch.panelWidth, 260, 760) !== null) ui.panelWidth = width(patch.panelWidth, 260, 760);
     if (patch.devWidth !== undefined && width(patch.devWidth, 360, 1000) !== null) ui.devWidth = width(patch.devWidth, 360, 1000);
     if (patch.devDock !== undefined && ['dock', 'window'].includes(patch.devDock)) ui.devDock = patch.devDock;   // v55: the developer console opens in the side dock (default) or in its own window
     if (patch.notesAllWidth !== undefined && width(patch.notesAllWidth, 240, 900) !== null) ui.notesAllWidth = width(patch.notesAllWidth, 240, 900);
     if (patch.homeUrl !== undefined) ui.homeUrl = String(patch.homeUrl).trim();
     if (typeof patch.saveHistory === 'boolean') ui.saveHistory = patch.saveHistory;
+    if (typeof patch.autoRenameExisting === 'boolean') ui.autoRenameExisting = patch.autoRenameExisting;   // v65: a taken download name renames the existing file by itself (Revert in the list)
     if (typeof patch.showCpu === 'boolean') ui.showCpu = patch.showCpu;   // header readouts: CPU off, RAM on unless chosen otherwise
     if (typeof patch.showRam === 'boolean') ui.showRam = patch.showRam;
     if (Array.isArray(patch.recentColors)) ui.recentColors = Alarm.cleanColors(patch.recentColors);   // non-standard highlight colours used lately

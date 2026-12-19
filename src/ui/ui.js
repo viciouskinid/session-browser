@@ -18,7 +18,7 @@ const ICONS = {
   openall: '<rect x="2.5" y="3.5" width="11" height="9" rx="1.6"/><path d="M8 6v4M6 8h4"/>',   // a window with a plus: open the closed accounts
   people: '<circle cx="6" cy="5.5" r="2.3"/><path d="M1.8 13c.3-2.4 2.1-3.8 4.2-3.8s3.9 1.4 4.2 3.8"/><circle cx="11.5" cy="6" r="1.8"/><path d="M11.2 9.4c1.7.1 3 1.2 3.3 3.1"/>',
   note: '<path d="M3 2.5h10v8l-3 3H3z"/><path d="M10 13.5v-3h3"/><path d="M5.5 6h5M5.5 8.5h3"/>',
-  eye: '<path d="M1.5 8S4 3.6 8 3.6 14.5 8 14.5 8 12 12.4 8 12.4 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/>', eyeoff: '<path d="M1.5 8S4 3.6 8 3.6 14.5 8 14.5 8 12 12.4 8 12.4 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/><path d="M2.5 2.5l11 11"/>'
+  eye: '<path d="M1.5 8S4 3.6 8 3.6 14.5 8 14.5 8 12 12.4 8 12.4 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/>', eyeoff: '<path d="M1.5 8S4 3.6 8 3.6 14.5 8 14.5 8 12 12.4 8 12.4 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/><path d="M2.5 2.5l11 11"/>', trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v4M9.2 7v4"/>'
 };
 function icon(name, size = 16) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -42,7 +42,7 @@ function el(tag, attrs = {}, ...kids) {
 // replaceChildren() turns a null argument into the text "null", so empty slots are dropped first.
 const fill = (parent, ...kids) => parent.replaceChildren(...kids.flat().filter(k => k != null && k !== false));
 let toastTimer;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 4000); }
+function toast(msg, undo) { const t = $('#toast'), u = typeof undo === 'function'; t.textContent = msg; t.classList.add('on'); t.classList.toggle('act', u); if (u) t.appendChild(el('button', { type: 'button', class: 'undo', onclick: () => { t.classList.remove('on', 'act'); undo(); } }, 'Undo')); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on', 'act'), u ? 7000 : 4000); }   // undo (v63): a function; the message then carries an Undo button
 async function call(ch, ...args) { const r = await sb.invoke(ch, ...args); if (!r.ok) toast(r.error); return r; }
 
 // Dialog. Native web views draw above this UI, so main hides them while it is open.
@@ -155,7 +155,7 @@ function renderSidebar() {
   const unassigned = () => {
     const isSel = !!sel && sel.status === 'pending', cur = isSel ? sel : waiting;
     return el('div', { class: 'item un' + (isSel ? ' sel' : '') },
-      el('div', { class: 'line' },
+      el('div', { class: 'line', onmouseenter: e => { if (miniOn()) miniShow(e.currentTarget, null, ws.id); }, onfocusin: e => { if (miniOn()) miniShow(e.currentTarget, null, ws.id); } },
         el('button', { class: 'row', 'aria-current': isSel ? 'true' : null, onclick: () => call('sess:new', ws.id) },
           el('span', { class: 'avatar pending' }, '?'),
           el('span', { class: 'text' }, el('div', { class: 'label' }, 'Unassigned session'),
@@ -195,8 +195,8 @@ function renderSidebar() {
         if (from >= 0 && from !== to) call('sess:moveTo', id, to);
       } },
       el('div', { class: 'line',
-        onmouseenter: e => hoverNotes(s, e.currentTarget), onmouseleave: () => hoverNotes(null),
-        onfocusin: e => hoverNotes(s, e.currentTarget), onfocusout: () => hoverNotes(null) },
+        onmouseenter: e => miniOn() ? miniShow(e.currentTarget, s, ws.id) : hoverNotes(s, e.currentTarget), onmouseleave: () => { if (!miniOn()) hoverNotes(null); },
+        onfocusin: e => miniOn() ? miniShow(e.currentTarget, s, ws.id) : hoverNotes(s, e.currentTarget), onfocusout: () => { if (!miniOn()) hoverNotes(null); } },
         el('button', { class: 'row', 'aria-current': isSel ? 'true' : null, title: [s.label, LOGIN_TEXT[s.login || 'unknown'] + (live ? '' : ' · Closed'), ACTIVITY[act][0] + ': ' + ACTIVITY[act][1], live && s.title ? s.title : ''].filter(Boolean).join('\n'), onclick: () => call('sess:select', s.id) },
           el('span', { class: 'av' },
             el('span', { class: 'avatar', style: `background:hsl(${hue(s.id)} 45% 38%)` }, s.label.slice(0, 1).toUpperCase()),
@@ -211,17 +211,18 @@ function renderSidebar() {
 
   // Two tabs: Accounts (the list above) and All notes (every note of these accounts, in its place). Back and Forward step through the accounts
   // selected in this website tab (see trailStep in main.js).
-  const tab = (id, ic, name) => el('button', { type: 'button', class: 'stab', role: 'tab', id: 'stab-' + id, 'aria-selected': String(onNotes === (id === 'notes')), 'aria-controls': 'spanel', 'aria-label': name, title: name,
+  const tab = (id, ic, name) => el('button', { type: 'button', class: 'stab', role: 'tab', id: 'stab-' + id, 'data-act': id, 'data-ic': ic,
+    onmouseenter: e => { if (miniOn() && onNotes === (id === 'notes')) miniHead(e.currentTarget); }, onfocusin: e => { if (miniOn() && onNotes === (id === 'notes')) miniHead(e.currentTarget); }, 'aria-selected': String(onNotes === (id === 'notes')), 'aria-controls': 'spanel', 'aria-label': name, title: name,
     tabindex: onNotes === (id === 'notes') ? '0' : '-1', onclick: () => call('sidebar:tab', id),
     onkeydown: e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') { e.preventDefault(); call('sidebar:tab', id === 'notes' ? 'accounts' : 'notes').then(() => { const t = $('#stab-' + (id === 'notes' ? 'accounts' : 'notes')); if (t) t.focus(); }); } } }, icon(ic, 16));
   const closedCount = S.sessions.filter(x => x.workspaceId === ws.id && x.status === 'assigned' && !x.open).length;   // accounts the button would open
   const tr = S.trail || { back: false, forward: false };
-  const step = (dir, ic, name, can) => el('button', { type: 'button', class: 'stab step', 'aria-label': name, title: can ? name : name + ' (nothing to go to)', disabled: !can, onclick: () => call('trail:step', dir) }, icon(ic, 16));
+  const step = (dir, ic, name, can) => el('button', { type: 'button', class: 'stab step', 'data-act': dir < 0 ? 'back' : 'forward', 'data-ic': ic, 'aria-label': name, title: can ? name : name + ' (nothing to go to)', disabled: !can, onclick: () => call('trail:step', dir) }, icon(ic, 16));
   const onNotes = !!S.notesAllOpen;
   const header = el('div', { class: 'group ghead' },
     el('div', { class: 'stabs', role: 'tablist', 'aria-label': 'Accounts panel' }, tab('accounts', 'people', 'Accounts'), tab('notes', 'note', 'All notes')),
     el('div', { class: 'trail', role: 'group', 'aria-label': 'Move through the accounts you selected in this tab' },
-      el('button', { type: 'button', class: 'stab step loadall' + (S.loadAll ? ' busy' : ''), id: 'loadall', 'aria-label': 'Open closed accounts', disabled: !!S.loadAll || !closedCount,
+      el('button', { type: 'button', class: 'stab step loadall' + (S.loadAll ? ' busy' : ''), id: 'loadall', 'data-act': 'loadall', 'data-ic': 'openall', 'aria-label': 'Open closed accounts', disabled: !!S.loadAll || !closedCount,
         title: S.loadAll ? 'Opening closed accounts…' : (closedCount ? 'Open closed accounts' : 'Open closed accounts (none are closed)'), onclick: () => call('tab:loadall', ws.id) }, icon('openall', 16)),
       step(-1, 'back', 'Back to the previous account', tr.back), step(1, 'forward', 'Forward to the next account', tr.forward)));
   // The All notes list: grouped by account, searched by the note or the account name. Only the list is redrawn while typing, so the box keeps its focus.
@@ -244,21 +245,8 @@ function renderSidebar() {
     draw();
     return el('div', { class: 'nview', id: 'spanel', role: 'tabpanel', 'aria-labelledby': 'stab-notes' }, el('div', { class: 'nsrow' }, q, el('label', { class: 'nhidtoggle', title: 'Search the notes you hid from the hover window as well' }, el('input', { type: 'checkbox', checked: notesShowHidden, 'aria-label': 'Include hidden notes', onchange: e => { notesShowHidden = e.target.checked; renderSidebar(); } }), el('span', {}, `Include hidden notes${hiddenTotal ? ` (${hiddenTotal})` : ''}`))), el('div', { class: 'acclist nscroll' }, ul, empty));
   };
-  // While recording a timed action: a bar at the top of the panel with Stop (keeps the steps) and Discard.
-  const recBar = S.recording ? (() => {
-    const r = S.recording, txt = el('input', { type: 'text', 'aria-label': 'Text to type', placeholder: 'Text to type into the box you picked' });
-    const keySel = el('select', { 'aria-label': 'Key to press' }, ...['Enter', 'Tab', 'Escape', 'ArrowDown', 'ArrowUp'].map(k => el('option', { value: k }, k)));
-    return el('div', { class: 'recbar', role: 'status' },
-      el('i', { class: 'recdot', 'aria-hidden': 'true' }),
-      el('span', { class: 'rectext' }, `${r.pick ? 'Picking' : 'Recording'} ${r.label}: ${r.count} step${r.count === 1 ? '' : 's'}` + (r.skipped ? '. A password box was skipped.' : '') + (r.pick ? ' Clicks on the page are caught by the app; the website gets none of them.' : '')),
-      el('button', { type: 'button', class: 'btn', onclick: () => call('task:recstop', true) }, 'Stop'),
-      el('button', { type: 'button', class: 'btn', onclick: () => call('task:recstop', false) }, 'Discard'),
-      r.recent && r.recent.length ? el('ol', { class: 'recsteps', start: String(r.count - r.recent.length + 1) }, ...r.recent.map(t => el('li', {}, t))) : null,
-      r.pick ? el('div', { class: 'recadd' }, txt, el('button', { type: 'button', class: 'btn', onclick: async () => { if (txt.value) { await call('task:recadd', { type: 'type', text: txt.value }); txt.value = ''; } } }, 'Add text'),
-        keySel, el('button', { type: 'button', class: 'btn', onclick: () => call('task:recadd', { type: 'key', key: keySel.value }) }, 'Add key')) : null);
-  })() : null;
+  // While recording a timed action the steps box is its own draggable window above the page (v64: recorder.html), not part of this panel.
   fill(side,
-    recBar,
     header,
     onNotes ? notesView() : el('div', { class: 'acclist', id: 'spanel', role: 'tabpanel', 'aria-labelledby': 'stab-accounts' }, unassigned(), ...(assigned.length ? assigned.map(item) : [el('div', { class: 'sub', style: 'padding:2px 8px' }, 'No accounts yet. Sign in under Unassigned session and it is named and saved here automatically.')])),
     alarmLine(), buildLine());
@@ -314,7 +302,13 @@ function renderPageNote() {
   const label = st === 'none' ? 'Save this page as a note' : st === 'shown' ? 'Hide this page\'s note' : 'Unhide this page\'s note';
   b.title = label; b.setAttribute('aria-label', label);
   b.replaceChildren(icon(st === 'none' ? 'note' : st === 'shown' ? 'eyeoff' : 'eye', 16));
+  const d = $('#pagenotedel'); d.hidden = st === 'none'; d.title = 'Delete this page\'s note'; d.setAttribute('aria-label', 'Delete this page\'s note'); if (!d.firstChild) d.replaceChildren(icon('trash', 16));
 }
+async function pageNoteDelete() {
+  const r = await call('note:deletepage'); if (!r.ok) return;
+  toast('Note deleted.', async () => { await call('note:undeletepage'); });
+}
+$('#pagenotedel').addEventListener('click', pageNoteDelete);
 async function pageNoteClick() {
   const st = S.nav.noteHere;
   if (st === 'none') {
@@ -333,6 +327,29 @@ new MutationObserver(() => { if (hlId) applyHl(); }).observe(document.querySelec
 const ACTIVITY = { limited: ['Limit reached', 'The page says you are out of messages, credits or usage for now. It usually clears when the limit resets.'], working: ['Working', 'The page is loading or busy'], waiting: ['Waiting', 'It finished something, or its title changed, while you were elsewhere. Open the account to clear this'],
   idle: ['Idle', 'Open, and nothing is happening'], inactive: ['Inactive', 'Not open'] };
 // The notes popover opens while the pointer (or keyboard focus) is on an account row. The main process draws it above the page.
+// The collapsed accounts column (v60): at or under 70 px wide the list is avatars only, and hovering or focusing a row asks the app to draw that row, grown to the
+// right, in a window above the page (it cannot be drawn here: the page covers this one).
+const miniOn = () => !!S.sidebarOpen && Number(S.sidebarWidth) <= 70;
+function miniShow(row, s, wsId) {
+  const item = row.closest('.item'), av = row.querySelector('.avatar'), dot = row.querySelector('.dot'), sub = row.querySelector('.sub'), cs = getComputedStyle;
+  const r = item.getBoundingClientRect();
+  call('mini:show', { kind: s ? 'acct' : 'un', id: s ? s.id : null, wsId, label: s ? s.label : 'Unassigned session', sub: sub ? sub.textContent : '', err: !!(sub && sub.classList.contains('err')),
+    initial: av ? av.textContent : '?', avBg: av ? cs(av).backgroundColor : '', ring: s ? cs(item).getPropertyValue('--c').trim() : '', dashed: !!(s && item.classList.contains('st-inactive')),
+    dot: dot ? cs(dot).backgroundColor : '', sel: item.classList.contains('sel'), closed: item.classList.contains('closed'), task: !!row.querySelector('.tkicon'), taskRun: !!row.querySelector('.tkicon.run') }, { top: r.top, bottom: r.bottom });
+}
+// v63: the wheel over a collapsed row (its card is a window above the list) scrolls the list, then the row now under the pointer shows its card.
+sb.on('rail-wheel', p => {
+  const list = document.querySelector('#sidebar .acclist'); if (!list || !p) return;
+  list.scrollTop += Number(p.dy) || 0;
+  requestAnimationFrame(() => { const t = document.elementFromPoint(p.x, p.y), row = t && t.closest('.item, .line'); if (row && miniOn()) row.dispatchEvent(new MouseEvent('mouseenter')); });
+});
+// The collapsed panel's header (v61): only the selected tab shows. Pointing at it (or focusing it) draws the header above the page, to the right: the other buttons as icons (v63; their names are tooltips).
+function miniHead(btn) {
+  const head = btn.closest('.ghead'); if (!head) return;
+  const items = [...head.querySelectorAll('button[data-act]')].map(b => ({ id: b.dataset.act, ic: b.dataset.ic, label: b.getAttribute('aria-label') || '', dis: !!b.disabled, sel: b.getAttribute('aria-selected') === 'true' }));
+  const r = btn.getBoundingClientRect(), ws = S.workspaces.find(w => w.id === S.activeWorkspaceId);
+  call('mini:show', { kind: 'head', wsId: ws ? ws.id : '', items }, { top: r.top - 4, bottom: r.bottom + 4 });
+}
 function hoverNotes(s, row) {
   if (!s) return call('notes:hover', null);
   if (dragSess) return;   // not while an account is being dragged to a new place
@@ -344,13 +361,23 @@ function renderLayout() {
   document.documentElement.dataset.platform = S.platform || '';
   applyAppearance(S.appearance);
   document.body.classList.toggle('nosb', !S.sidebarOpen);
+  document.body.classList.toggle('sbmini', miniOn());
   document.body.dataset.sel = selList(S.ui).join(' ');
   if (S.ui && /^#[0-9a-f]{6}$/i.test(S.ui.selAccent || '')) document.body.style.setProperty('--selA', S.ui.selAccent); else document.body.style.removeProperty('--selA');
   if (S.sidebarWidth) document.documentElement.style.setProperty('--sbw-user', S.sidebarWidth + 'px');
   document.body.classList.toggle('dlopen', !!S.sidePanel);
-  $('#accounts').setAttribute('aria-pressed', String(!!S.sidebarOpen));
+  // v61: three states, hidden -> collapsed -> expanded -> hidden. The picture shows the state and the tooltip says what a press does.
+  { const b = $('#accounts'), m = S.sidebarMode || (S.sidebarOpen ? 'expanded' : 'hidden'), next = { hidden: 'collapsed', collapsed: 'expanded', expanded: 'hidden' }[m];
+    b.setAttribute('aria-pressed', String(m !== 'hidden')); b.dataset.state = m;
+    b.title = `Accounts: ${m}. Click to ${next === 'hidden' ? 'hide' : 'show ' + next}`; b.setAttribute('aria-label', `Accounts panel, ${m}`);
+    const strip = { hidden: '', collapsed: '<path d="M6 5.5h2.2v13H6a2.5 2.5 0 0 1-2.5-2.5V8A2.5 2.5 0 0 1 6 5.5z" fill="currentColor" stroke="none"/>', expanded: '<path d="M6 5.5h3.5v13H6a2.5 2.5 0 0 1-2.5-2.5V8A2.5 2.5 0 0 1 6 5.5z" fill="currentColor" stroke="none"/>' }[m];
+    const x = { hidden: 9.5, collapsed: 8.2, expanded: 9.5 }[m], key = m;
+    if (b.dataset.drawn !== key) { b.dataset.drawn = key; b.querySelector('svg').innerHTML = `<rect x="3.5" y="5" width="17" height="14" rx="2.5"${m === 'hidden' ? ' stroke-dasharray="3 2.4"' : ''}/>` + (m === 'hidden' ? '' : `<path d="M${x} 5v14"/>`) + strip; } }
 
   $('#downloads').setAttribute('aria-pressed', String(!!S.downloadsOpen));
+  // Developer console (v59): pressed while it is open for the page in front; the corner number is that page's errors since it loaded.
+  { const b = $('#devbtn'), n = Number(S.nav && S.nav.errors) || 0, bad = $('#devbadge'); b.setAttribute('aria-pressed', String(!!S.devOpen));
+    bad.hidden = n < 1; bad.textContent = n > 99 ? '99+' : String(n); b.title = n ? `Developer console (F12): ${n} error${n === 1 ? '' : 's'} on this page` : 'Developer console (F12)'; b.setAttribute('aria-label', n ? `Developer console, ${n} error${n === 1 ? '' : 's'}` : 'Developer console'); }
   // Header readouts (Settings > Resources > Header): CPU is off and RAM is on until chosen otherwise. With both off the whole readout goes.
   const showCpu = S.ui && S.ui.showCpu === true, showRam = !(S.ui && S.ui.showRam === false);
   $('#hm-cpu').hidden = !showCpu; $('#hm-mem').hidden = !showRam; $('#res').hidden = !showCpu && !showRam;
@@ -575,6 +602,7 @@ $('#accounts').onclick = () => call('sidebar:toggle');
 $('#menu').addEventListener('mousedown', e => e.preventDefault());
 $('#keys').addEventListener('mousedown', e => e.preventDefault());
 $('#searchbtn').onclick = () => openSearch();
+$('#devbtn').onclick = () => call('dev:console');
 $('#keys').onclick = () => call('side:toggle', 'passwords');
 $('#sessions').onclick = () => call('side:toggle', 'sessions');
 $('#menu').onclick = () => { const r = $('#menu').getBoundingClientRect(); call('menu:open', { x: r.right - 4, y: r.bottom + 2 }); };
@@ -616,10 +644,10 @@ sb.on('downloads', renderDownloads);
 // Drag the edge of the accounts panel to resize it. The page shows the new width at once; the app moves the page views to match and keeps
 // the width when the mouse is let go (arrow keys also work).
 (function () {
-  const grip = $('#sbgrip'), MIN = 180, MAX = 460;
+  const grip = $('#sbgrip'), MIN = 64, MAX = 460, MINI = 64, FULL_MIN = 180;
   let raf = 0, last = 0;
   const apply = (w, commit) => {
-    w = Math.max(MIN, Math.min(MAX, Math.round(w))); last = w;
+    w = Math.round(w); w = w < 140 ? MINI : Math.max(FULL_MIN, Math.min(MAX, w)); last = w;   // narrower than 140: the avatar column
     document.documentElement.style.setProperty('--sbw-user', w + 'px');
     if (commit) { cancelAnimationFrame(raf); raf = 0; call('layout:sidebar', w, true); }
     else if (!raf) raf = requestAnimationFrame(() => { raf = 0; call('layout:sidebar', last, false); });
@@ -630,7 +658,8 @@ sb.on('downloads', renderDownloads);
   grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
   grip.addEventListener('keydown', e => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    e.preventDefault(); apply((last || parseInt(getComputedStyle(document.body).getPropertyValue('--sbw')) || 240) + (e.key === 'ArrowRight' ? 16 : -16), true);
+    e.preventDefault(); const now = last || parseInt(getComputedStyle(document.body).getPropertyValue('--sbw')) || 240;
+    apply(e.key === 'ArrowLeft' && now <= FULL_MIN ? MINI : e.key === 'ArrowRight' && now <= MINI ? FULL_MIN : now + (e.key === 'ArrowRight' ? 16 : -16), true);
   });
 })();
 $('#res').setAttribute('role', 'button'); $('#res').tabIndex = 0; $('#res').setAttribute('aria-label', 'App resource use. Open the breakdown in Settings');
@@ -706,31 +735,9 @@ async function watchDialog(s) {
   sb.invoke('ui:modal', true).then(() => { scrim.hidden = false; what.focus(); });
 }
 
-// Copied time (v53): a card that offers Timed actions with the time filled in. Goes away by itself after about 12 s.
-let clipTimer;
-sb.on('clip:time', p => {
-  const card = $('#cliptime'); if (!card || !$('#scrim').hidden) return;
-  const hide = () => { card.hidden = true; clearTimeout(clipTimer); };
+// Copied time or date (v53, v58): the offer itself is a small window above the page (main.js, toast kind 'clip'). Its "Edit…" and "Open Timed actions" buttons land here.
+sb.on('clip:edit', p => {
+  if (!$('#scrim').hidden) return;
   const s = S.sessions && S.sessions.find(x => x.id === p.id); if (!s) return;
-  const h12 = typeof Alarm !== 'undefined' && Alarm.use12h ? Alarm.use12h() : false;
-  const showTime = tm => { const [hh, mm] = tm.split(':').map(Number); return h12 ? `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}` : tm; };
-  if (p.date) {   // v56: a date was copied
-    const when = `${Tasks.fmtDate(p.date)}${p.at ? ', ' + showTime(p.at) : ''}`;
-    if (p.hasTask && p.at) {
-      fill(card, el('span', { class: 'ctx' }, `Date found: ${when}. Update the timed action for ${s.label} to run then${p.url ? ' on this page' : ''}?`),
-        el('button', { type: 'button', class: 'btn primary', onclick: async () => { hide(); const r = await call('task:when', s.id, { date: p.date, time: p.at, url: p.url }); if (r && r.ok) toast(`Timed action set for ${when}.`); } }, 'Update'),
-        el('button', { type: 'button', class: 'btn', onclick: () => { hide(); taskDialog(s, null, p.at, p.date); } }, 'Edit…'),
-        el('button', { type: 'button', class: 'btn', 'aria-label': 'Dismiss', onclick: hide }, '×'));
-    } else {
-      fill(card, el('span', { class: 'ctx' }, `Date found: ${when}. Set a timed action for ${s.label}?`),
-        el('button', { type: 'button', class: 'btn primary', onclick: () => { hide(); taskDialog(s, null, p.at || undefined, p.date); } }, 'Open Timed actions'),
-        el('button', { type: 'button', class: 'btn', 'aria-label': 'Dismiss', onclick: hide }, '×'));
-    }
-    card.hidden = false; clearTimeout(clipTimer); clipTimer = setTimeout(hide, 12000); return;
-  }
-  const shown = showTime(p.time);
-  fill(card, el('span', { class: 'ctx' }, `Time found: ${shown}. Set a timed action for ${s.label}?`),
-    el('button', { type: 'button', class: 'btn primary', onclick: () => { hide(); taskDialog(s, null, p.time); } }, 'Open Timed actions'),
-    el('button', { type: 'button', class: 'btn', 'aria-label': 'Dismiss', onclick: hide }, '×'));
-  card.hidden = false; clearTimeout(clipTimer); clipTimer = setTimeout(hide, 12000);
+  taskDialog(s, null, p.time, p.date);
 });

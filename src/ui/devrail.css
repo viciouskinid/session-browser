@@ -1,17 +1,25 @@
 *{box-sizing:border-box}
-html,body{height:100%;margin:0}
-body{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;background:var(--panel);color:var(--ink);border-left:1px solid var(--line);overflow:hidden;font:12px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif}
+html,body{height:100%;margin:0;background:transparent}
+body{color:var(--ink);overflow:hidden;font:13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif}
 button{font:inherit;color:inherit;cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-#panels,#tools{display:flex;flex-direction:column;align-items:center;gap:2px}
+/* The column is always 44 px; the page is wider only while a button is hovered, and the extra width is see-through. */
+#col{position:absolute;top:0;bottom:0;left:0;width:44px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:8px 0 8px 5px;background:var(--panel);border-left:1px solid var(--line)}
+#panels,#tools,#foot{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
 #tools{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
-#foot{margin-top:auto;display:flex;flex-direction:column;gap:2px;align-items:center}
-.ib{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted)}
-.ib:hover:not(:disabled),.ib:focus-visible{background:var(--chrome);color:var(--ink);outline:0}
-.ib.on{background:var(--accent-bg);color:var(--accent)}
-.ib:disabled{opacity:.35;cursor:default}
-.ib svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#foot{margin-top:auto}
 #panels[hidden],#tools[hidden]{display:none}
+.ib{flex:none;position:relative;display:inline-flex;align-items:center;justify-content:flex-start;gap:0;height:34px;width:34px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);white-space:nowrap;overflow:hidden;transition:width .15s ease,background .1s}
+@media (prefers-reduced-motion:reduce){.ib{transition:none}}
+.ib svg{flex:none;width:20px;height:20px;margin:0 6px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.ib .nm{display:none;padding-right:12px;pointer-events:none;opacity:0;transition:opacity .12s .04s}
+.ib.grown .nm{opacity:1}
+.ib:disabled{opacity:.35;cursor:default}
+.ib.on{background:var(--accent-bg);color:var(--accent)}
+/* hovered or focused: only the button grows, to the right, over the console; the icon does not move */
+.ib.ext:not(:disabled){z-index:5;background:var(--chrome);color:var(--ink);border-color:var(--line);box-shadow:0 2px 10px rgba(0,0,0,.28)}
+.ib.ext.on{background:var(--accent-bg);color:var(--accent)}
+.ib.ext .nm{display:inline}
 #grip{position:fixed;top:0;bottom:0;left:0;width:7px;z-index:20;cursor:col-resize;touch-action:none}
 #grip::after{content:"";position:absolute;top:0;bottom:0;left:0;width:2px;background:transparent;transition:background .12s}
 #grip:hover::after,#grip:focus-visible::after,#grip.drag::after{background:var(--accent)}

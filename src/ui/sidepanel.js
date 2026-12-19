@@ -30,6 +30,7 @@ function showTab(t) {
   tab = ['downloads', 'passwords', 'sessions'].includes(t) ? t : 'downloads';
   document.title = { downloads: 'Downloads', passwords: 'Saved passwords', sessions: 'Saved sessions' }[tab];
   for (const id of ['downloads', 'passwords', 'sessions']) $('#tab-' + id).hidden = id !== tab;
+  if (typeof exploreSync === 'function') exploreSync(tab);   // v66: the explorer is part of the Downloads tab
   if (tab !== 'passwords') clearShown();
   if (tab === 'passwords') loadPasswords();
   if (tab === 'sessions') renderSessions();

@@ -11,13 +11,15 @@ const PATHS = {
   undock: 'M14 4h6v6M20 4l-9 9M10 6H5v13h13v-5', close: 'M6 6l12 12M18 6L6 18'
 };
 const NAMES = { elements: 'Elements', console: 'Console', sources: 'Sources', network: 'Network', performance: 'Performance', memory: 'Memory', application: 'Application', security: 'Security', lighthouse: 'Lighthouse', recorder: 'Recorder',
-  inspect: 'Select an element on the page (Ctrl+Shift+C)', device: 'Device toolbar (Ctrl+Shift+M)', settings: 'DevTools settings (F1)' };
+  inspect: 'Select element', device: 'Device toolbar', settings: 'Settings', undock: 'Undock', close: 'Close (F12)' };
+const HINTS = { inspect: ' (Ctrl+Shift+C)', device: ' (Ctrl+Shift+M)', settings: ' (F1)' };
 const icon = k => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); const p = document.createElementNS(NS, 'path'); p.setAttribute('d', PATHS[k]); s.appendChild(p); return s; };
-const btn = (k, host) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ib'; b.dataset.k = k; b.title = NAMES[k]; b.setAttribute('aria-label', NAMES[k]); b.appendChild(icon(k)); b.onclick = () => sb.invoke('dev:panel', k); host.appendChild(b); return b; };
+const label = (b, k) => { const n = document.createElement('span'); n.className = 'nm'; n.textContent = NAMES[k]; b.appendChild(n); b.setAttribute('aria-label', NAMES[k] + (HINTS[k] || '')); };
+const btn = (k, host) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ib'; b.dataset.k = k; b.appendChild(icon(k)); label(b, k); b.onclick = () => sb.invoke('dev:panel', k); host.appendChild(b); return b; };
 const panels = document.getElementById('panels'), tools = document.getElementById('tools');
 for (const k of ['elements', 'console', 'sources', 'network', 'performance', 'memory', 'application', 'security', 'lighthouse', 'recorder']) btn(k, panels);
 for (const k of ['inspect', 'device', 'settings']) btn(k, tools);
-for (const [id, k] of [['undock', 'undock'], ['close', 'close']]) { const b = document.getElementById(id); b.appendChild(icon(k)); }
+for (const k of ['undock', 'close']) { const b = document.getElementById(k); b.dataset.k = k; b.appendChild(icon(k)); label(b, k); }
 document.getElementById('undock').onclick = () => sb.invoke('dev:undock');
 document.getElementById('close').onclick = () => sb.invoke('dev:close');
 panels.hidden = tools.hidden = true;   // shown once the app has taken over DevTools' tabs
@@ -27,6 +29,8 @@ sb.on('dev-state', st => {
 });
 sb.on('state', s => applyAppearance(s.appearance));
 sb.invoke('state:get').then(r => { if (r.ok) applyAppearance(r.value.appearance); });
+// Hover or focus a button: its name comes out of the icon (railhover.js). The app widens this see-through page to fit while it is out; the column itself never changes.
+RailHover.attach(document.querySelectorAll('.ib'), { base: 34, max: 260, widen: w => sb.invoke('layout:devhover', w) });
 // Drag the left edge to resize the console (the app moves the page as it goes and keeps the width when you let go).
 (function () {
   const grip = document.getElementById('grip');

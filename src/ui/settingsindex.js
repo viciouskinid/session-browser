@@ -46,6 +46,7 @@
     { id: 'hello', cat: 'privacy', section: 'Privacy', label: 'Saved passwords and Windows Hello', help: 'Ask Windows (PIN, fingerprint or face) before saved logins can be shown, filled or changed.', keywords: 'password lock biometric pin fingerprint face vault security login lock after timeout', options: 'Off Require Windows Hello Lock after 1 min 5 min 15 min 1 hour',
       reason: c => c.helloSupported === false ? 'Unavailable: Windows Hello is only available on Windows.' : '' },
     { id: 'peakSpeed', cat: 'general', section: 'Downloads', label: 'Fastest download speed recorded', help: 'The fastest speed of any download, with its date and time.', keywords: 'bandwidth mbps record fastest reset' },
+    { id: 'autoRename', cat: 'general', section: 'Downloads', label: 'Rename the existing file automatically when a name is taken', help: 'The new file takes the name and the old one becomes name (1); Revert in the list undoes it.', keywords: 'downloads rename existing file same name duplicate clash swap revert suffix number' },
     { id: 'downloadDir', cat: 'general', section: 'Downloads', label: 'Download folder', help: 'Where downloaded files go. Change it, open it, or go back to the default.', keywords: 'downloads save location directory path files' },
     // ---- Appearance
     { id: 'mode', cat: 'appearance', section: 'Theme', label: 'Mode', help: 'System follows your computer’s light/dark setting.', keywords: 'dark light night day colour color scheme system automatic', options: 'Light Dark System' },
