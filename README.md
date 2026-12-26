@@ -439,6 +439,40 @@ See `SECURITY.md`.
 - Setting a colour that is already on the account no longer moves it in Recent colours.
 - **Open closed accounts** (the button left of Back) now opens an account that has a timed action on the page that action was saved on, instead of its last page. Only for that button, and only when the saved page is on the same website the account would have opened on.
 
+## Added in v83
+- **Highlight** in an account's menu (and for several picked accounts) is now a submenu: **Clear highlight** (greyed when there is nothing to clear) and **Colour picker…**.
+- **Colour picker** (the column panel): the first column is **Recent**, the last 8 colours you used from any column or from Other colour…, newest first. The old row of recent swatches and the Clear button are gone from the panel.
+- A new **Neon** column with 14 colours.
+
+## Added in v82
+
+- **Unzip and Zip follow "rename the existing file automatically".** On: the new folder or zip takes the plain name and the existing one is numbered, with Revert. Off: the new one is numbered and the row offers "Rename existing?". Unzipped folders are now numbered from (1), as downloads are.
+- **Something is open:** when a rename is refused, the row says it may be open in another program and offers **Retry** and **Keep as is** until the app closes. A program that does not lock its file cannot be detected.
+
+## Added in v81
+
+- **Same file, downloaded again:** when a finished download is byte for byte the same as a file in the download folder or the list, the new copy is deleted, the existing file keeps its name, and the new list entry points to it ("already had this file"). Empty files, folders, and files the app makes itself are left as before. Renaming moves every entry of the file; deleting removes only that entry while another still uses the file.
+- **Highlight…** opens a panel with three columns: Standard, Pastel and More, with Clear highlight, recent colours and Other colour….
+
+## Added in v80
+
+- **Capture site** now saves AudioWorklet modules and shared worker scripts. The browser does not let the app read these, so they are downloaded again at Finish.
+- `README.txt` in the zip lists every file the capture saw the page ask for and did not save, with the reason, and every file downloaded again. Files that a shared worker loads for itself are not seen.
+- **Taskbar icon (Windows):** pointing at a draggable file no longer removes it, and the 6-second safety timer can no longer be cancelled for good.
+- **Settings** shows the build number (v80) as the version.
+
+## Added in v79
+
+**Capture site.** One menu entry replaces "Save this site's files", "Record and save while I use the page" and "Record site traffic…". It reloads the page and records while you use it. **Finish capture** writes one zip to Downloads, `capture <website> <date time>.zip`, holding `README.txt`, `traffic.md` (blanked) and `site/` (pages and files, **not** blanked).
+
+- Every page you visit and every frame, including frames from other websites, is saved. Each different screen is copied to `site/screens/`, numbered, up to 30. A screen that differs only in its text or in what is drawn on a canvas is not counted as different, and canvas drawings are blank in the saved pages.
+- Closing the tab during a capture writes the zip with what had arrived. Closing the app does not.
+- Audio and video that arrived in pieces are fetched again in full.
+
+The Site traffic tab is gone, with its request list, timeline and editable export. Its "Remove the website's address" box is now in Settings (General, Capture site).
+
+**Zip a folder** in Downloads: the zip takes the folder's place and the folder goes to the Recycle Bin / Trash.
+
 ## Added in v78
 
 **Web Workers.** What a page loads and sends from inside a Web Worker (and from workers it starts) is now saved by both save entries and recorded by the traffic recorder, with the same size limits and blanking. The worker scripts are saved too. Shared workers belong to the browser rather than the tab and are still not seen.

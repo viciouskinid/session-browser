@@ -32,8 +32,7 @@ test('v73: a save is written as a folder with the page as shown and as sent', ()
   for (const f of ['refreshed.html', 'original.html']) assert.strictEqual(fs.readFileSync(path.join(dir, f), 'utf8'), '<img src="files/a.test/new.png">');
   assert.throws(() => S.write(dir, { got, alias: new Map(), firstDoc: '', pageUrl: 'https://a.test/', shown: '' }), /EEXIST/);   // never over an existing folder
 });
-test('v73: data requests are not saved, and recording and saving do not run together', () => {
+test('v73: data requests are not saved, and only one capture runs at a time', () => {
   assert.doesNotMatch(/const KEEP = new Set\(\[([^\]]*)\]/.exec(read('src/sitesave.js'))[1], /XHR|Fetch/);
-  const m = read('src/main.js');
-  assert.match(m, /Stop the site recording first/); assert.match(m, /files are being saved\. Record when that is done/);
+  assert.match(read('src/main.js'), /if \(savingSite\) return sideNote\('A site is already being captured\.'\)/);
 });

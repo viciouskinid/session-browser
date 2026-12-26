@@ -28,6 +28,5 @@ test('v70: Record and reload skips cache and service workers, and puts them back
   assert.deepEqual(flags, [true, true, false, false]);
 });
 test('v70: wiring', () => {
-  assert.match(read('src/preload.js'), /'tr:reload'/); assert.match(read('src/main.js'), /handle\('tr:reload', \(\) => trStart\(true\), dl\)/);
-  assert.match(read('src/main.js'), /reloadIgnoringCache\(\);\s+\/\/ v70/); assert.match(read('src/ui/downloads.html'), /id="trreload"/); assert.match(read('src/ui/traffic.js'), /tr:reload/);
+  assert.match(read('src/sitesave.js'), /Network\.setCacheDisabled/); assert.match(read('src/sitesave.js'), /Network\.setBypassServiceWorker/);   // v79: the capture's own reload skips both
 });

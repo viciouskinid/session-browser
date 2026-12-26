@@ -634,7 +634,7 @@ $('#keys').addEventListener('mousedown', e => e.preventDefault());
 $('#searchbtn').onclick = () => openSearch();
 $('#devbtn').onclick = () => call('dev:console');
 $('#keys').onclick = () => call('side:toggle', 'passwords');
-$('#trafficbtn').onclick = () => call('side:toggle', 'traffic');   // v69: shown only while recording
+$('#trafficbtn').onclick = () => call('side:toggle', 'downloads');   // v69: shown only while capturing
 $('#sessions').onclick = () => call('side:toggle', 'sessions');
 $('#menu').onclick = () => { const r = $('#menu').getBoundingClientRect(); call('menu:open', { x: r.right - 4, y: r.bottom + 2 }); };
 function renderDownloads(p) {

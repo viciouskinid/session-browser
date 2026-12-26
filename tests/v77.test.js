@@ -2,11 +2,11 @@
 const test = require('node:test'), assert = require('node:assert'), fs = require('node:fs'), path = require('node:path');
 const src = f => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8');
 
-test('one capture records traffic from the first load and exports it on Finish', () => {
+test('one capture records traffic from the first load and puts the export in the zip', () => {
   const m = src('main.js'), s = src('sitesave.js');
-  assert.match(m, /beforeLoad: live \? minBuffers => traffic\.start\(/);
-  assert.match(m, /session\.finish\(live \? \(\) => stopCaptureRecording\(sid\) : null\)/);
-  assert.match(m, /downloads\.addText\([^\n]*site-traffic \$\{url\.hostname\}\.md`, traffic\.exportText\(\)\)/);
+  assert.match(m, /beforeLoad: minBuffers => traffic\.start\(/);
+  assert.match(m, /session\.finish\(\(\) => stopCaptureRecording\(sid\)\)/);
+  assert.match(m, /path\.join\(root, 'traffic\.md'\), traffic\.exportText\(\)/);
   assert.ok(s.indexOf('if (beforeLoad) await beforeLoad') < s.indexOf('wc.loadURL(url)'));
   assert.match(s, /if \(!beforeLoad\) await dbg\.sendCommand\('Network\.enable'/);
 });

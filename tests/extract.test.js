@@ -22,7 +22,7 @@ test('a single top-level folder is renamed to the zip name (no name/name), and n
   const d = tmp(), z = put(d, 'proj.zip', [{ name: 'proj/', data: '' }, { name: 'proj/readme.md', data: 'hi' }]);
   fs.mkdirSync(path.join(d, 'proj')); fs.writeFileSync(path.join(d, 'proj', 'mine.txt'), 'mine');
   const r = await extractZip(z, d);
-  assert.equal(r.dir, path.join(d, 'proj (2)'));
+  assert.equal(r.dir, path.join(d, 'proj (1)'));
   assert.equal(fs.readFileSync(path.join(r.dir, 'readme.md'), 'utf8'), 'hi');
   assert.equal(fs.readFileSync(path.join(d, 'proj', 'mine.txt'), 'utf8'), 'mine');
 });

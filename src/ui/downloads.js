@@ -57,7 +57,7 @@ function status(d) {
     return { text: parts.filter(Boolean).join(' · ') };
   }
   if (d.state === 'completed') return d.missing ? { text: 'File was moved or deleted', err: true }
-    : { text: (d.isDir ? ['Folder', bytes(d.total || d.received), d.extractedFrom ? 'from ' + d.extractedFrom : d.host] : [bytes(d.total || d.received), d.host]).filter(Boolean).join(' · ') };
+    : { text: (d.isDir ? ['Folder', bytes(d.total || d.received), d.extractedFrom ? 'from ' + d.extractedFrom : d.host] : [bytes(d.total || d.received), d.host, d.already ? 'already had this file' : '']).filter(Boolean).join(' · ') };
   if (d.state === 'cancelled') return { text: 'Cancelled' };
   return { text: d.canResume ? 'Interrupted. You can resume it' : 'Failed', err: true };
 }
@@ -87,6 +87,11 @@ async function swapNames(id) {
   render();
 }
 
+// v82: try the swap again, as often as needed.
+async function retryNames(id) {
+  const r = await sb.invoke('dl:retrynames', id);
+  say(r.ok ? `Renamed. This one is now ${r.value.name}.` : r.error);
+}
 function row(d) {
   const st = status(d), running = d.state === 'progressing', done = d.state === 'completed', usable = done && !d.missing;
   const pct = d.total > 0 ? Math.min(100, Math.round(d.received / d.total * 100)) : null;
@@ -103,7 +108,10 @@ function row(d) {
     el('div', { class: 'body' },
       renaming === d.id ? renameBox(d) : el('button', { class: 'name', title: d.risky ? d.name + ' (programs and scripts are shown in their folder, never run from here)' : d.isDir ? d.name + ' (click to explore the folder here; right-click for the system file manager)' : d.name, disabled: !usable, onclick: () => d.isDir ? exploreOpen(d.id) : act(d.risky ? 'dl:show' : 'dl:open', d.id) }, d.name),
       el('div', { class: 'stat' + (st.err ? ' err' : '') }, st.text, conflicts.has(d.id) ? [' · ', el('span', { class: 'clash' + (conflicts.get(d.id).auto ? ' auto' : ''), role: 'alert' }, conflicts.get(d.id).auto ? 'Renamed existing' : 'File exists')] : null),
-      conflicts.has(d.id) ? el('button', { type: 'button', class: 'swap', title: conflicts.get(d.id).auto ? `Put the names back: this file becomes “${conflicts.get(d.id).revertTo}” and the other file gets “${d.name}” again` : `Give this file the name “${conflicts.get(d.id).wanted}” and rename the file that already has it to “${d.name}”`, onclick: () => swapNames(d.id) }, conflicts.get(d.id).auto ? 'Revert' : 'Rename existing?')
+      d.blocked ? el('div', { class: 'blocked', role: 'alert' }, el('span', {}, d.blocked),
+        el('button', { type: 'button', class: 'swap retry', onclick: () => retryNames(d.id) }, 'Retry'),
+        el('button', { type: 'button', class: 'swap keep', onclick: () => sb.invoke('dl:keepnames', d.id) }, 'Keep as is')) : null,
+      conflicts.has(d.id) ? el('button', { type: 'button', class: 'swap', title: conflicts.get(d.id).auto ? `Put the names back: this one becomes “${conflicts.get(d.id).revertTo}” and the other gets “${d.clashName || d.name}” again` : `Give this file the name “${conflicts.get(d.id).wanted}” and rename the file that already has it to “${d.name}”`, onclick: () => swapNames(d.id) }, conflicts.get(d.id).auto ? 'Revert' : 'Rename existing?')
       : when ? el('time', { class: 'when', datetime: when.iso, title: when.title }, (d.state === 'completed' ? '' : d.state === 'progressing' ? 'Started ' : '') + when.text) : null,
       running ? el('div', { class: 'bar' + (pct == null ? ' unknown' : '') + (d.paused ? ' paused' : ''), role: 'progressbar', 'aria-label': 'Download progress', 'aria-valuemin': '0', 'aria-valuemax': '100', ...(pct == null ? {} : { 'aria-valuenow': String(pct) }), style: pct == null ? '' : `--p:${pct}%` }, el('i')) : null,
       el('div', { class: 'acts' },
@@ -111,8 +119,8 @@ function row(d) {
         running ? ibtn('cancel', 'Cancel download', () => act('dl:cancel', d.id), 'danger') : null,
         !running && d.state === 'interrupted' && d.canResume ? ibtn('play', 'Resume', () => act('dl:resume', d.id)) : null,
         // Finished files keep every icon in the same place: a missing action leaves a blank space, so the buttons line up row to row.
-        // v64: a folder row has "Zip again" in the first of the two zip slots (so rows still line up)
-        usable && d.isDir ? ibtn('zipup', d.zipping ? 'Zipping…' : 'Zip this folder again (next to it; the folder is kept)', () => act('dl:zipfolder', d.id), d.zipping ? 'busy' : '')
+        // v64: a folder row has "Zip" in the first of the two zip slots (so rows still line up)
+        usable && d.isDir ? ibtn('zipup', d.zipping ? 'Zipping…' : 'Zip this folder (the zip takes its place; the folder goes to the Recycle Bin / Trash)', () => act('dl:zipfolder', d.id), d.zipping ? 'busy' : '')
           : usable && d.isZip ? ibtn('zip', d.extracting ? 'Extracting…' : d.extracted ? 'Open the extracted folder' : 'Extract next to the zip', () => act('dl:extract', d.id), d.extracting ? 'busy' : '') : (usable ? blank() : null),
         usable && d.isDir && !d.zipping ? ibtn('explore', 'Explore this folder here: browse it, view text and pictures, drag files into pages', () => exploreOpen(d.id))
           : usable && d.isZip ? ibtn('zipdel', 'Extract and delete the zip (to the Recycle Bin / Trash)', () => act('dl:extract', d.id, { deleteAfter: true }), 'danger') : (usable ? blank() : null),
@@ -198,8 +206,10 @@ $('#close').onclick = () => sb.invoke('dl:hide');
 const clashSeen = new Set();
 function noteDownloadClashes() {
   for (const d of P.items) {
-    if (d.state !== 'completed' || clashSeen.has(d.id) || !(d.wanted || d.autoSwap)) continue;
-    clashSeen.add(d.id); conflicts.set(d.id, d.autoSwap ? { wanted: d.name, final: d.name, auto: true, revertTo: d.autoSwap, timer: null } : { wanted: d.wanted, final: d.name, timer: null });
+    const name = d.clashName || d.name, key = [d.id, name, d.wanted, d.autoSwap].join('|');   // v82: an unzipped folder can clash after its zip did
+    if (d.blocked) { const old = conflicts.get(d.id); if (old) { clearTimeout(old.timer); conflicts.delete(d.id); } continue; }   // the row shows Retry instead
+    if (d.state !== 'completed' || clashSeen.has(key) || !(d.wanted || d.autoSwap)) continue;
+    clashSeen.add(key); conflicts.set(d.id, d.autoSwap ? { wanted: name, final: name, auto: true, revertTo: d.autoSwap, timer: null } : { wanted: d.wanted, final: name, timer: null });
     if (d.autoFail) say('Could not rename the existing file automatically: ' + d.autoFail);
     if (document.visibilityState === 'visible') requestAnimationFrame(() => { const el0 = [...document.querySelectorAll('.dl')].find(x => x.matches(':hover')); if (!el0 || !el0.querySelector('.clash')) clashRelease(d.id); });   // the count starts when the pointer is not on the row
   }

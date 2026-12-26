@@ -38,11 +38,12 @@ test('v61: the developer console rail forces a row with an important rule and ke
   const s = d.side(); assert.match(s, /setProperty\('flex-direction', 'row', 'important'\)/); assert.match(s, /box\.dataset\.sbrow/);
   assert.match(d.fast(), /window\.__sbHead/); assert.match(src('main.js'), /devdock\.fast\(\)/); assert.match(src('main.js'), /if \(devBusy\) return/);
 });
-test('v61: Highlight is a submenu (colours, recent colours, Other colour…, Clear); Clear is gone from the main menu', () => {
+test('v61: Highlight opens the colour panel (colours, recent colours, Other colour…, Clear); Clear is gone from the main menu', () => {
   const m = src('main.js'), i = m.indexOf('function accountMenu'), menu = m.slice(i, i + 1600);
-  assert.match(menu, /label: 'Highlight', submenu: highlightMenu\(id, s,/); assert.doesNotMatch(menu, /Clear highlight/);
-  const h = m.slice(m.indexOf('function highlightMenu'), m.indexOf('function accountMenu'));
-  assert.match(h, /Alarm\.PALETTE\.map/); assert.match(h, /recentColors/); assert.match(h, /Other colour…/); assert.match(h, /Clear highlight/);
+  assert.match(menu, /highlightMenu\(\[id\],/);
+  const h = m.slice(m.indexOf('function openHighlight'), m.indexOf('function accountMenu'));
+  assert.match(h, /columns: Alarm\.COLUMNS/); assert.match(h, /usedColors\(\)/); assert.match(h, /other: more/);
+  const page = src('ui/highlight.html'); assert.doesNotMatch(page, /Clear highlight/); assert.match(page, /Other colour…/);
   assert.match(m, /function setHighlight\(id, color\)/); assert.match(m, /Alarm\.pushColor\(store\.data\.ui\.recentColors, color\)/);
 });
 test('v61: swatch icons are valid PNGs of the right size and colour', () => {

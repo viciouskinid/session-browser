@@ -25,7 +25,7 @@ function cleanPart(p) {
   return s || '_';
 }
 function uniqueName(parent, name) {
-  let n = name, i = 2;
+  let n = name, i = 1;   // v82: numbered like every other file: "name (1)"
   while (fs.existsSync(path.join(parent, n))) n = `${name} (${i++})`;
   return n;
 }
@@ -75,7 +75,7 @@ async function extractZip(zipPath, parentDir, { maxBytes = MAX_BYTES, maxEntries
       dir = path.join(parentDir, uniqueName(parentDir, base));
       fs.renameSync(tmp, dir);
     }
-    return { dir, files, bytes };
+    return { dir, files, bytes, wanted: top.length === 1 && path.basename(dir).startsWith(cleanPart(base)) ? cleanPart(base) : base };
   } catch (e) {
     fs.rmSync(tmp, { recursive: true, force: true });
     throw e;

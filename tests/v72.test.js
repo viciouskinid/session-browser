@@ -59,10 +59,10 @@ test('v72: a site script is saved off, for one origin, and switched off again wh
 test('v72: scripts run only on account pages, and only the side panel manages them', () => {
   const m = read('src/main.js'), p = read('src/preload.js');
   assert.match(m, /if \(!taskPage\) wc\.on\('dom-ready', \(\) => \{ scripts\(\)\.run\(wc\)/);
-  for (const ch of ['ss:list', 'ss:save', 'ss:enable', 'ss:delete', 'tr:timeline', 'ex:zip']) {
+  for (const ch of ['ss:list', 'ss:save', 'ss:enable', 'ss:delete', 'ex:zip']) {
     assert.ok(p.includes(`'${ch}'`), ch);
     const at = m.indexOf(`handle('${ch}'`); assert.ok(at > 0, ch);
   }
-  for (const line of m.split('\n').filter(l => /^\s*handle\('(ss:list|ss:delete|tr:timeline|ex:zip|ss:save)'/.test(l))) assert.match(line, /dl\);/);
+  for (const line of m.split('\n').filter(l => /^\s*handle\('(ss:list|ss:delete|ex:zip|ss:save)'/.test(l))) assert.match(line, /dl\);/);
   assert.doesNotMatch(read('src/ui/sitescripts.js'), /innerHTML/);
 });

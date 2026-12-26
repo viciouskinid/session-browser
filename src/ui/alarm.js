@@ -12,6 +12,14 @@
   const MAX_MINUTES = 7 * 24 * 60;
   const HEX = /^#[0-9a-f]{6}$/i;
   const PALETTE = [['Red', '#e5484d'], ['Orange', '#f08a24'], ['Yellow', '#f2cf1d'], ['Green', '#30a46c'], ['Teal', '#12a594'], ['Blue', '#3e63dd'], ['Purple', '#8e4ec6'], ['Pink', '#d6409f']];
+  // v81: the second and third columns of the Highlight panel
+  const PASTELS = [['Pastel red', '#f4a9a8'], ['Pastel orange', '#f9c79a'], ['Pastel yellow', '#f9e9a0'], ['Pastel green', '#b4e3c1'], ['Pastel teal', '#a8dfd8'], ['Pastel blue', '#b3c5f5'], ['Pastel purple', '#d3bbee'], ['Pastel pink', '#f5b8da']];
+  const EXTRAS = [['Factory blue', '#284a8a'], ['Ember red', '#b62b22'], ['Glacier ice', '#c1e3ee'], ['Saguaro green', '#22544a'], ['Saguaro sand', '#e9c690'], ['White', '#edefec'], ['Trailer orange', '#ff732f'],
+    ['Ember dark', '#251f29'], ['Glacier navy', '#16304b'], ['Silver', '#c9ced6'], ['Ember amber', '#ffba39'], ['Glacier teal', '#08b8c2'], ['Saguaro orange', '#e87732'], ['Trailer black', '#161b21']];
+  // v83: a fourth column, as tall as "More"
+  const NEONS = [['Neon red', '#ff073a'], ['Neon rose', '#ff1493'], ['Neon magenta', '#ff00ff'], ['Neon purple', '#bc13fe'], ['Neon violet', '#7d12ff'], ['Neon blue', '#1f51ff'], ['Neon sky', '#00b7ff'],
+    ['Neon cyan', '#00fff7'], ['Neon mint', '#00ffab'], ['Neon green', '#39ff14'], ['Neon lime', '#ccff00'], ['Neon yellow', '#fff01f'], ['Neon amber', '#ffae00'], ['Neon orange', '#ff5f1f']];
+  const COLUMNS = [['Standard', PALETTE], ['Pastel', PASTELS], ['More', EXTRAS], ['Neon', NEONS]];
 
   // input: { minutes, clock, color, sound }.  minutes: whole minutes from now.  clock: "HH:MM", the next time it is that time.
   // Returns { ok: true, alarm } (alarm is null when nothing was chosen, which means "no alarm") or { ok: false, error }.
@@ -103,8 +111,12 @@
   const pushRecent = (list, e, max = 6) => cleanRecent([e, ...(Array.isArray(list) ? list : [])], max);
 
   // Colours used lately that are not in the standard row (the colour picker's), newest first, for the "Recent colours" swatches.
-  const cleanColors = (list, max = 8) => { const out = []; for (const c of Array.isArray(list) ? list : []) { const h = typeof c === 'string' && HEX.test(c) ? c.toLowerCase() : null; if (h && !PALETTE.some(p => p[1] === h) && !out.includes(h)) out.push(h); } return out.slice(0, max); };
+  const cleanColors = (list, max = 8) => { const out = []; for (const c of Array.isArray(list) ? list : []) { const h = typeof c === 'string' && HEX.test(c) ? c.toLowerCase() : null; if (h && !COLUMNS.some(c => c[1].some(p => p[1] === h)) && !out.includes(h)) out.push(h); } return out.slice(0, max); };
   const pushColor = (list, c, max = 8) => cleanColors([c, ...(Array.isArray(list) ? list : [])], max);
 
-  return { make, normalize, cleanColors, pushColor, state, shownColor, textOn, minutesLeft, next, pad, clockOf, hm, suggest, atOf, dayWord, use12h, fmt, cleanRecent, pushRecent, PALETTE, MAX_MINUTES };
+  // v83: the panel's Recent column: every colour used lately, from any column or the colour picker, newest first.
+  const cleanUsed = (list, max = 8) => { const out = []; for (const c of Array.isArray(list) ? list : []) { const h = typeof c === 'string' && HEX.test(c) ? c.toLowerCase() : null; if (h && !out.includes(h)) out.push(h); } return out.slice(0, max); };
+  const pushUsed = (list, c, max = 8) => cleanUsed([c, ...(Array.isArray(list) ? list : [])], max);
+
+  return { make, normalize, cleanUsed, pushUsed, cleanColors, pushColor, state, shownColor, textOn, minutesLeft, next, pad, clockOf, hm, suggest, atOf, dayWord, use12h, fmt, cleanRecent, pushRecent, PALETTE, COLUMNS, MAX_MINUTES };
 });

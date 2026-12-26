@@ -23,6 +23,7 @@ const hello = require('./hello');
 const { DownloadManager, isZip, RISKY } = require('./downloads');
 const Explorer = require('./explorer');
 const { zipFolder: zipDir } = require('./zipwrite');
+const osTemp = require('os');
 const siteSave = require('./sitesave');
 const CaptureLimits = require('./capturelimits');
 let savingSite = null;   // v73: the account whose page is being saved
@@ -30,12 +31,9 @@ let liveSave = null;   // v75: a capture running while the user uses the page
 let savedOver = null;   // v74: the account whose last save left something out
 let siteScripts = null;   // v72: made on first use, once the data folder is known
 const scripts = () => siteScripts || (siteScripts = require('./sitescripts').create(path.join(app.getPath('userData'), 'site-scripts.json')));
-// v69: the traffic recorder. Changes are sent on at most twice a second (a busy page makes hundreds).
-let trafficTimer = null, trafficWasOn = false;
-const traffic = require('./traffic').create({ settings: () => store.data.ui, onChange: () => {
-  const tell = () => { trafficTimer = null; const st = traffic.state(); if (panel && !panel.webContents.isDestroyed()) panel.webContents.send('traffic', st); if (st.on !== trafficWasOn) { trafficWasOn = st.on; push(); } };
-  if (traffic.state().on !== trafficWasOn) { clearTimeout(trafficTimer); tell(); } else if (!trafficTimer) trafficTimer = setTimeout(tell, 500);
-} });
+// v69: the traffic recorder, used by Capture site. The toolbar dot follows whether it is on.
+let trafficWasOn = false;
+const traffic = require('./traffic').create({ settings: () => store.data.ui, onChange: () => { const on = traffic.state().on; if (on !== trafficWasOn) { trafficWasOn = on; push(); } } });
 const localSite = require('./localsite').create();
 const { ActivityTracker } = require('./activity');
 const activity = new ActivityTracker();
@@ -743,20 +741,11 @@ function createPanel() {
 function showPanel(tab) {
   if (dev) closeDevDock();   // the side panel and the developer console share the same strip
   if (!panel) createPanel();
-  if (['downloads', 'passwords', 'sessions', 'traffic', 'scripts'].includes(tab)) panelTab = tab;
+  if (['downloads', 'passwords', 'sessions', 'scripts'].includes(tab)) panelTab = tab;
   downloads.checkFiles(); panelOpen = true; layout(); push(); sendDownloads();
   if (!panel.webContents.isDestroyed()) panel.webContents.send('side-tab', panelTab);
 }
-let grabbing = false, grabTimer = null;
-function setGrab(on) {
-  clearTimeout(grabTimer);
-  if (!win || win.isDestroyed()) { grabbing = false; return; }
-  if (on) {
-    if (process.platform !== 'win32' || win.isFocused() || grabbing) return;
-    grabbing = true; win.setFocusable(false);
-    grabTimer = setTimeout(() => setGrab(false), 6000);
-  } else if (grabbing) { grabbing = false; win.setFocusable(true); }
-}
+const setGrab = require('./grab').create(() => win);
 function hidePanel() { if (!panelOpen) return; panelOpen = false; layout(); push(); }
 function togglePanel(tab = 'downloads') { if (panelOpen && panelTab === tab) hidePanel(); else showPanel(tab); }
 // v61: the toolbar button steps through three states: hidden -> collapsed (avatars) -> expanded -> hidden.
@@ -776,61 +765,83 @@ function openMainMenu(pos) {
   const hasPage = !!(v && isHttp(v.webContents.getURL()));
   Menu.buildFromTemplate(withMenuIcons(ctxmenu.buildMainMenu(
     { hasPage, capturing: !!liveSave, canSuggest: !!(vault && vault.available), hasView: !!v },
-    { settings: () => win.webContents.send('open-settings'), suggestLogin: () => forceSuggest(), external: () => actions.external(), console: () => toggleConsole(), traffic: () => showPanel('traffic'), scripts: () => showPanel('scripts'), saveSite: () => { saveSite(); }, saveLive: () => { saveSite(1, true); }, saveFinish: () => { finishSave(); }, saveCancel: () => { cancelSave(); }, exit: () => app.quit() }
+    { settings: () => win.webContents.send('open-settings'), suggestLogin: () => forceSuggest(), external: () => actions.external(), console: () => toggleConsole(), scripts: () => showPanel('scripts'), capture: () => { saveSite(); }, saveFinish: () => { finishSave(); }, saveCancel: () => { cancelSave(); }, exit: () => app.quit() }
   ))).popup({ window: win, x: Math.round(pos?.x || 0), y: Math.round(pos?.y || 0) });
 }
-// v73: the page of the account on screen, and the files it loads, into a new folder in Downloads.
+// v79 "Capture site": the tab reloads, its requests are recorded and its files saved while the user uses it, and Finish writes ONE zip to Downloads.
 const panelSend = (ch, v) => { if (panel && !panel.webContents.isDestroyed()) panel.webContents.send(ch, v); };
-async function saveSite(factor = 1, live = false) {
+const sideNote = t => panelSend('side-note', t);
+async function saveSite(factor = 1) {
   const s = currentSession(), v = s && views.get(s.id), wc = v && v.webContents;
   if (!wc || wc.isDestroyed() || !isHttp(wc.getURL())) return;
   showPanel('downloads');
-  const note = t => panelSend('side-note', t);
-  if (savingSite) return note('A site is already being saved.');
-  if (traffic.recordingSession() === s.id) return note('Stop the site recording first, then save.');
-  if (live && traffic.state().on) return note('Another tab is being recorded. Stop that first.');   // v77: this capture records too
+  if (savingSite) return sideNote('A site is already being captured.');
   const limits = CaptureLimits.get(store.data.ui, factor);
-  savingSite = s.id; savedOver = null; panelSend('site-warn', null); note('Saving this site\'s files. The page will reload…');
+  savingSite = s.id; savedOver = null; panelSend('site-warn', null); sideNote('Starting the capture. The page will reload…');
   try {
-    // v77: "while I use the page" also records the site traffic, from the first load, and exports it when finished
-    const session = await siteSave.start(wc, limits, { live, beforeLoad: live ? minBuffers => traffic.start(wc, s.id, wc.getURL(), { minBuffers }) : null });
-    const run = { session, sid: s.id, wc, limits, factor, live };
-    if (!live) return await writeSave(run);
+    if (factor > 1) await traffic.raise();
+    // the site traffic is recorded too, from the first load
+    const session = await siteSave.start(wc, limits, { live: true, beforeLoad: minBuffers => traffic.start(wc, s.id, wc.getURL(), { minBuffers }) });
+    const run = { session, sid: s.id, wc, limits, factor };
     liveSave = run;
-    run.gone = () => cancelSave(); wc.once('destroyed', run.gone);
-    panelSend('site-cap', true); note('Capturing. Use the page, then press Finish.');
-  } catch (e) { savingSite = null; if (live) stopCaptureRecording(s.id); note('Could not save the site: ' + e.message); }
+    // closing the tab finishes the capture with what has arrived (closing the app does not: the window is going away)
+    run.gone = () => { if (liveSave !== run) return; if (closeConfirmed || !win || win.isDestroyed()) return void cancelSave(); endLive(); showPanel('downloads'); sideNote('The tab was closed. Saving what had arrived…'); writeSave(run, true); };
+    wc.once('destroyed', run.gone);
+    panelSend('site-cap', true); sideNote('Capturing. Use the page, then press Finish.');
+  } catch (e) { savingSite = null; stopCaptureRecording(s.id); sideNote('Could not capture the site: ' + e.message); }
 }
-// Takes what has arrived and writes the folder.
-async function writeSave({ session, sid, limits, factor, live }) {
-  const note = t => panelSend('side-note', t);
+const two = n => String(n).padStart(2, '0');
+// Takes what has arrived and writes the zip.
+async function writeSave({ session, sid, limits, factor }, closed = false) {
+  let temp = null;
   try {
-    const got = await session.finish(live ? () => stopCaptureRecording(sid) : null), url = new URL(got.pageUrl);
-    const out = downloads.addFolder('site ' + url.hostname, dir => siteSave.write(dir, got), { host: url.hostname, sessionId: sid, page: got.pageUrl });
-    let exported = '';
-    if (live) {   // v77: the export (text and ids blanked) is its own file in Downloads, apart from the saved folder, so it can be shared alone
-      try { const rec = downloads.addText(traffic.state().hideSite ? 'site-traffic.md' : `site-traffic ${url.hostname}.md`, traffic.exportText()); const cut = traffic.state().over; exported = ` Traffic export: “${rec && rec.name ? rec.name : 'site-traffic.md'}”.` + (cut ? ` ${cut} repl${cut === 1 ? 'y was' : 'ies were'} cut off in it.` : ''); }
-      catch (e) { exported = ' The traffic export failed: ' + e.message; }
+    const got = closed ? await session.salvage() : await session.finish(() => stopCaptureRecording(sid));
+    stopCaptureRecording(sid);
+    const url = new URL(got.pageUrl), d = new Date(), name = `capture ${url.hostname} ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}`;
+    temp = fs.mkdtempSync(path.join(osTemp.tmpdir(), 'sb-capture-'));
+    const root = path.join(temp, name); fs.mkdirSync(root);
+    const out = siteSave.write(path.join(root, 'site'), got), cut = traffic.state().over, missing = [];
+    let exported = true;
+    try { fs.writeFileSync(path.join(root, 'traffic.md'), traffic.exportText()); } catch (e) { exported = false; missing.push('The traffic export failed: ' + e.message); }
+    if (got.over) missing.push(`${got.over} file${got.over === 1 ? ' was' : 's were'} over ${limits.mb.saveFileMB} MB and left out.`);
+    if (got.cut) missing.push(`Saving stopped at ${limits.mb.saveTotalMB} MB or ${siteSave.MAX_FILES} files, so some are missing.`);
+    if (cut) missing.push(`${cut} repl${cut === 1 ? 'y was' : 'ies were'} cut off in traffic.md.`);
+    if (got.missed.length) missing.push(`${got.missed.length} requested file${got.missed.length === 1 ? ' was' : 's were'} not saved (listed in README.txt).`);
+    if (closed) missing.push('The tab was closed before Finish, so this holds what had arrived by then.');
+    fs.writeFileSync(path.join(root, 'README.txt'), [name, '',
+      ...(exported ? ['traffic.md   The data requests the page made, with text and ids blanked. This is the part made for sharing: read it first.'] : []),
+      'site/        The pages and files as they were. NOT blanked: it can show private things from a signed-in page.',
+      '  screens/     Each different screen, in the order it was first seen.',
+      '  clicked.html the screen at Finish.  refreshed.html the page after the reload.  original.html what the website sent.',
+      '  files/       What the pages loaded.  models/  3D models, if any.', '',
+      missing.length ? 'Left out or incomplete:' : 'Every file the capture saw the page ask for is here.', ...missing.map(m => '- ' + m), '',
+      ...(got.missed.length ? ['Requested but not saved:', ...got.missed.map(m => `- ${m.url}  (${m.why})`), ''] : []),
+      ...(got.again.length ? ['Downloaded again at Finish, because the page\'s own copy could not be read (may differ if the site changed):', ...got.again.map(u => '- ' + u), ''] : [])].join('\r\n'));
+    fs.mkdirSync(downloads.dir, { recursive: true });
+    const source = { host: url.hostname, sessionId: sid, page: got.pageUrl };
+    let saved;
+    try { const z = await zipDir(root, downloads.dir); saved = downloads.addFile(z.path, z.bytes, source).name; }
+    catch (e) {   // nothing captured is thrown away: the folder itself goes to Downloads
+      const f = downloads.addFolder(name, dir => { fs.cpSync(root, dir, { recursive: true }); return { files: out.files, bytes: out.bytes }; }, source);
+      missing.push(`It could not be zipped (${e.message}), so it is a folder.`); saved = f.name;
     }
-    note(`Saved ${out.files} file${out.files === 1 ? '' : 's'} to “${out.name}”.` + exported + (got.skipped ? ` ${got.skipped} could not be saved.` : ''));
-    if (got.over || got.cut) {
-      savedOver = { sid, live };
-      const why = [got.over ? `${got.over} file${got.over === 1 ? ' was' : 's were'} over ${limits.mb.saveFileMB} MB and left out.` : '', got.cut ? `The save stopped at ${limits.mb.saveTotalMB} MB or ${siteSave.MAX_FILES} files, so some are missing.` : ''].filter(Boolean).join(' ');
-      panelSend('site-warn', { text: why, again: factor === 1 });
+    sideNote(`Saved “${saved}”: ${out.files} file${out.files === 1 ? '' : 's'}, ${out.screens} screen${out.screens === 1 ? '' : 's'}.` + (missing.length ? ' ' + missing.join(' ') : ''));
+    if (got.over || got.cut || cut) {
+      savedOver = { sid };
+      panelSend('site-warn', { text: missing.join(' '), again: factor === 1 && !closed });
     }
-    return out;
-  } catch (e) { note('Could not save the site: ' + e.message); }
-  finally { savingSite = null; }
+  } catch (e) { sideNote('Could not save the capture: ' + e.message); }
+  finally { savingSite = null; if (temp) fs.rmSync(temp, { recursive: true, force: true }); }
 }
-// v77: stops the recording a capture started (what was recorded stays on the Site traffic tab)
+// v77: stops the recording a capture started
 function stopCaptureRecording(sid) { try { if (traffic.recordingSession() === sid) traffic.stop(); } catch { /* the account went away */ } }
 function endLive() {
   const run = liveSave; liveSave = null;
   if (run && !run.wc.isDestroyed()) run.wc.removeListener('destroyed', run.gone);
   panelSend('site-cap', false); return run;
 }
-async function finishSave() { const run = endLive(); if (run) { showPanel('downloads'); panelSend('side-note', 'Saving…'); return writeSave(run); } }
-async function cancelSave() { const run = endLive(); if (!run) return; stopCaptureRecording(run.sid); await run.session.cancel().catch(() => {}); savingSite = null; panelSend('side-note', 'Capture cancelled. Nothing was saved.'); }
+async function finishSave() { const run = endLive(); if (run) { showPanel('downloads'); sideNote('Saving…'); return writeSave(run); } }
+async function cancelSave() { const run = endLive(); if (!run) return; stopCaptureRecording(run.sid); await run.session.cancel().catch(() => {}); savingSite = null; sideNote('Capture cancelled. Nothing was saved.'); }
 // The Highlight submenu of an account (v61): the colours to choose from (the standard ones, then the ones used lately), Other colour… for the full window, and
 // Clear. A colour chosen here keeps the alarm's time and sound as they are, like the Highlight window does.
 const swatchCache = new Map();
@@ -838,46 +849,45 @@ function swatchIcon(hex) {
   if (!swatchCache.has(hex)) { let img = null; try { img = nativeImage.createFromBuffer(require('./swatch').dot(hex), { scaleFactor: 2 }); } catch { /* no picture */ } swatchCache.set(hex, img); }
   return swatchCache.get(hex) || undefined;
 }
+// v83: before anything was recorded, the Recent column starts from the custom colours used earlier.
+const usedColors = () => Alarm.cleanUsed((store.data.ui && (store.data.ui.usedColors || store.data.ui.recentColors)) || []);
+function noteColor(color) { store.setSettings({ usedColors: Alarm.pushUsed(usedColors(), color), recentColors: Alarm.pushColor(store.data.ui.recentColors, color) }); }
 function setHighlight(id, color) {
   const s = store.session(id); if (!s) return;
   const cur = s.alarm || {};
   const r = Alarm.make({ at: cur.at != null ? cur.at : undefined, color: color || undefined, sound: cur.sound === true, keep: cur.keep === true });
   if (!r.ok) { notify(r.error); return; }
   store.setAlarm(id, r.alarm); alarmRinging.delete(id);
-  if (color) store.setSettings({ recentColors: Alarm.pushColor(store.data.ui.recentColors, color) });
+  if (color) noteColor(color);
   alarmTick(); push();
 }
-function highlightMenu(id, s, more) {
-  const now = s.alarm && s.alarm.color ? s.alarm.color : null;
-  const item = (label, hex) => ({ label, icon: swatchIcon(hex), type: 'checkbox', checked: now === hex, click: () => setHighlight(id, hex) });
-  const recent = Alarm.cleanColors((store.data.ui && store.data.ui.recentColors) || []);
-  return [
-    { label: 'Clear highlight', enabled: !!now, click: () => setHighlight(id, null) },   // v62: first
-    { type: 'separator' },
-    ...Alarm.PALETTE.map(([name, hex]) => item(name, hex)),
-    ...(recent.length ? [{ type: 'separator' }, ...recent.map(hex => item(hex.toUpperCase(), hex))] : []),
-    { type: 'separator' },
-    { label: 'Other colour…', click: more }
-  ];
+// v81: the colours are in a small panel of their own (a native menu cannot have columns).
+const highlightPanel = require('./highlightpanel').create({ BrowserWindow, screen, ipcMain, parent: () => win, appearance: () => appearance(), dark: () => nativeTheme.shouldUseDarkColors });
+function openHighlight(ids, more) {
+  const list = ids.map(x => store.session(x)).filter(Boolean), colours = list.map(s => (s.alarm && s.alarm.color) || null);
+  highlightPanel.open({
+    columns: Alarm.COLUMNS, recent: usedColors(),
+    now: colours.every(c => c === colours[0]) ? colours[0] : null, title: list.length > 1 ? list.length + ' accounts' : '',
+  }, { colour: hex => { for (const x of ids) setHighlight(x, hex); }, other: more });
+}
+// v83: Highlight ▸ Clear highlight / Colour picker…
+function highlightMenu(ids, more) {
+  const any = ids.some(x => { const s = store.session(x); return s && s.alarm && s.alarm.color; });
+  return { label: 'Highlight', submenu: [
+    { label: 'Clear highlight', enabled: any, click: () => { for (const x of ids) setHighlight(x, null); } },
+    { label: 'Colour picker…', click: () => openHighlight(ids, more) },
+  ] };
 }
 // v77: accounts picked with Ctrl / Shift in the side panel
 let pickedAccounts = [];
 const pickedWith = id => { const list = pickedAccounts.filter(x => { const s = store.session(x); return s && s.status === 'assigned'; }); return list.length > 1 && list.includes(id) ? list : null; };
 function accountsMenu(ids) {
-  const list = ids.map(x => store.session(x)), colour = hex => { for (const x of ids) setHighlight(x, hex); };
+  const list = ids.map(x => store.session(x));
   const each = fn => async () => { for (const x of ids) { try { await fn(x); } catch (e) { notify(e.message); } } };
-  const recent = Alarm.cleanColors((store.data.ui && store.data.ui.recentColors) || []);
-  const item = (label, hex) => ({ label, icon: swatchIcon(hex), type: 'checkbox', checked: list.every(s => s.alarm && s.alarm.color === hex), click: () => colour(hex) });
   Menu.buildFromTemplate([
     { label: `${ids.length} accounts selected`, enabled: false },
     { type: 'separator' },
-    { label: 'Highlight', submenu: [
-      { label: 'Clear highlight', enabled: list.some(s => s.alarm && s.alarm.color), click: () => colour(null) },
-      { type: 'separator' },
-      ...Alarm.PALETTE.map(([name, hex]) => item(name, hex)),
-      ...(recent.length ? [{ type: 'separator' }, ...recent.map(hex => item(hex.toUpperCase(), hex))] : []),
-      { type: 'separator' },
-      { label: 'Other colour…', click: () => win.webContents.send('ctx', { action: 'highlight', id: ids[0], ids }) }] },
+    highlightMenu(ids, () => win.webContents.send('ctx', { action: 'highlight', id: ids[0], ids })),
     { type: 'separator' },
     { label: 'Open', enabled: ids.some(x => !views.has(x)), click: each(x => { if (!views.has(x)) actions.selectSession(x); }) },
     { label: 'Close', enabled: ids.some(x => views.has(x)), click: each(x => (views.has(x) ? actions.closeSession(x) : null)) },
@@ -899,7 +909,7 @@ function accountMenu(id) {
       { label: 'Rename…', click: () => send('rename') },
       ...(store.data.ui.showAlarmMenu === true ? [{ label: 'Alarm…', click: () => send('alarm') }] : []),
       ...(store.data.ui.showAlarmMenu === true && s.alarm && s.alarm.at != null ? [{ label: 'Clear alarm', click: () => { store.setAlarm(id, s.alarm.color ? { color: s.alarm.color } : null); alarmRinging.delete(id); alarmTick(); push(); } }] : []),
-      { label: 'Highlight', submenu: highlightMenu(id, s, () => send('highlight')) },
+      highlightMenu([id], () => send('highlight')),
       { label: 'Timed actions…', click: () => send('tasks') },
       { label: s.watch && s.watch.on ? 'State change (on)…' : 'State change…', click: () => send('watch') },
       ...(taskRunning.has(id) || taskWaiting.has(id) ? [{ label: 'Stop timed action', click: () => stopTask(id) }] : []),
@@ -2763,6 +2773,11 @@ function handle(ch, fn, { fromPanel = false } = {}) {
   });
 }
 
+// v81: a file that other entries also stand for stays; only this entry goes.
+async function deleteDownload(id) {
+  const shared = downloads.shared(id).length > 0, name = await downloads.deleteFile(id);
+  return shared ? `Removed from the list. ${name} is kept, as another download entry uses it.` : `Moved ${name} to ${binName}.`;
+}
 function wireIpc() {
   wireNotesIpc(); wireFindIpc(); wireAllNotesIpc();
   const dl = { fromPanel: true };
@@ -2850,34 +2865,15 @@ function wireIpc() {
   handle('side:tab', tab => { if (tab) showPanel(String(tab)); return panelTab; }, dl);
   handle('side:toggle', tab => togglePanel(String(tab)));
   handle('pm:fill', id => fillLogin(String(id)), dl);
-  // v69: record the current tab's data requests (only when asked), look at them, and export a redacted copy.
-  const trStart = async fresh => {
-    const s = currentSession(), v = s && views.get(s.id), url = v && !v.webContents.isDestroyed() ? v.webContents.getURL() : '';
-    if (!url || !isHttp(url)) throw new Error('Open a website in this tab first.');
-    if (savingSite === s.id) throw new Error('The site\'s files are being saved. Record when that is done.');
-    await traffic.start(v.webContents, s.id, url, { fresh });
-    if (fresh) v.webContents.reloadIgnoringCache();   // v70: listening first, so the first requests of the load are caught
-    return traffic.state();
-  };
-  handle('tr:start', () => trStart(false), dl);
-  handle('tr:reload', () => trStart(true), dl);
-  handle('tr:stop', () => { traffic.stop(); return traffic.state(); }, dl);
-  handle('tr:clear', () => { traffic.clear(); return traffic.state(); }, dl);
-  handle('tr:list', q => traffic.list(String(q || '').slice(0, 200)), dl);
-  handle('tr:detail', n => traffic.detail(Number(n)), dl);
-  handle('tr:export', () => traffic.exportText(), dl);
-  handle('tr:raise', () => traffic.raise(), dl);
-  handle('tr:hideSite', on => { store.setSettings({ hideSite: !!on }); return traffic.state(); }, dl);
   // v74: "Save again with higher limits", for this one save.
   handle('site:again', () => {
     const s = currentSession();
     if (!savedOver || !s || s.id !== savedOver.sid) throw new Error('Go back to the tab you saved, then try again.');
-    saveSite(CaptureLimits.RAISE, savedOver.live);
+    saveSite(CaptureLimits.RAISE);
   }, dl);
   handle('site:finish', () => { finishSave(); }, dl);
   handle('site:cancel', () => cancelSave(), dl);
   handle('site:state', () => !!liveSave, dl);
-  handle('tr:timeline', () => traffic.timelineText(), dl);
   // v72: site scripts. The panel is the only thing that can add, change or switch one on.
   const ssPage = () => { const s = currentSession(), v = s && views.get(s.id); return v && !v.webContents.isDestroyed() ? v.webContents : null; };
   handle('ss:list', () => { const wc = ssPage(); return { site: wc ? require('./sitescripts').originOf(wc.getURL()) : '', scripts: scripts().list() }; }, dl);
@@ -2888,12 +2884,6 @@ function wireIpc() {
     return { ...s, result: ran ? ran.result : '' };
   }, dl);
   handle('ss:delete', id => { scripts().remove(String(id)); }, dl);
-  handle('tr:copy', text => { clipboard.writeText(String(text || '').slice(0, 2e6)); }, dl);
-  handle('tr:save', text => {
-    const t = String(text || ''); if (!t.trim()) throw new Error('There is nothing to save.'); if (t.length > 2e6) throw new Error('That is too large to save.');
-    let host = 'site'; try { host = new URL(traffic.state().page).hostname.replace(/^www\./, ''); } catch {}
-    return downloads.addText(traffic.state().hideSite ? 'traffic.md' : `traffic ${host}.md`, t);
-  }, dl);
   handle('pm:suggest', () => { forceSuggest(); });
   handle('dev:console', () => { toggleConsole(); });
   handle('dev:panel', async id => {   // an icon of the console column: a panel, or Inspect / Device / Settings
@@ -2949,7 +2939,7 @@ function wireIpc() {
     const prevColor = s.alarm && s.alarm.color;
     store.setAlarm(s.id, r.alarm); alarmRinging.delete(s.id);
     if (r.alarm && r.alarm.at) store.setSettings({ recentAlarms: Alarm.pushRecent(store.data.ui.recentAlarms, { clock: Alarm.hm(r.alarm.at), color: r.alarm.color, sound: r.alarm.sound }) });
-    if (r.alarm && r.alarm.color && r.alarm.color !== prevColor) store.setSettings({ recentColors: Alarm.pushColor(store.data.ui.recentColors, r.alarm.color) });
+    if (r.alarm && r.alarm.color && r.alarm.color !== prevColor) noteColor(r.alarm.color);
     alarmTick(); push(); return r.alarm;
   });
   handle('alarm:clear', id => { const s = store.session(String(id)); if (!s) return null; store.setAlarm(s.id, null); alarmRinging.delete(s.id); alarmTick(); push(); return null; });
@@ -3067,7 +3057,7 @@ function wireIpc() {
   handle('dl:resume', id => downloads.resume(id), dl);
   handle('dl:cancel', id => downloads.cancel(id), dl);
   handle('dl:remove', id => downloads.remove(id), dl);
-  handle('dl:delete', async id => { const name = await downloads.deleteFile(String(id)); notify(`Moved ${name} to ${binName}.`); }, dl);
+  handle('dl:delete', async id => { notify(await deleteDownload(String(id))); }, dl);
   // Drag a finished download out of the panel and drop it on a page's upload area, like dragging a file out of Explorer.
   handle('dl:drag', id => {
     const r = downloads.items.get(String(id));
@@ -3090,12 +3080,14 @@ function wireIpc() {
   handle('dl:rename', (id, name) => downloads.renameDetailed(String(id), String(name)), dl);
   handle('dl:swapnames', (id, name) => downloads.swapNames(String(id), String(name)), dl);
   handle('dl:revertnames', id => downloads.revertNames(String(id)), dl);
+  handle('dl:retrynames', id => downloads.retryNames(String(id)), dl);
+  handle('dl:keepnames', id => downloads.keepNames(String(id)), dl);
   handle('dl:extract', (id, o) => extractAndOpen(String(id), { deleteAfter: !!(o && o.deleteAfter) }), dl);
   handle('dl:trashzip', id => trashZipNow(String(id)), dl);
   handle('dl:zipfolder', async id => {   // v64: zip a folder row again, next to the folder
     const r = downloads.items.get(String(id)); if (!r) return null;
     notify(`Zipping ${r.name}…`);
-    try { const out = await downloads.zipFolder(String(id)); notify(`Zipped ${out.files} file${out.files === 1 ? '' : 's'} into ${out.name}. The folder is unchanged.`); return out; }
+    try { const out = await downloads.zipFolder(String(id)); notify(`Zipped ${out.files} file${out.files === 1 ? '' : 's'} into ${out.name}. ` + (out.kept ? 'The folder could not be deleted, so it is still there.' : `The folder was moved to the ${binName}.`)); return out; }
     catch (e) { notify(`Could not zip ${r.name}: ${e.message}`); return null; }
   }, dl);
   // v66: the folder explorer in the Downloads panel. It is bound to the one folder opened from a Downloads row; the panel names things only by a
@@ -3213,7 +3205,7 @@ function wireIpc() {
       { type: 'separator' },
       ...(running ? [{ label: 'Open when complete', type: 'checkbox', checked: !!r.openWhenDone, click: () => downloads.setOpenWhenDone(id, !r.openWhenDone) }, { label: r.paused ? 'Resume' : 'Pause', click: () => (r.paused ? downloads.resume(id) : downloads.pause(id)) }, { label: 'Cancel download', click: () => downloads.cancel(id) }]
         : [{ label: 'Remove from list', click: () => downloads.remove(id) },
-           { label: `Delete file (to ${binName})`, enabled: done && !r.extracting, click: () => downloads.deleteFile(id).then(n => notify(`Moved ${n} to ${binName}.`)).catch(e => notify(e.message)) }]),
+           { label: `Delete file (to ${binName})`, enabled: done && !r.extracting, click: () => deleteDownload(id).then(notify).catch(e => notify(e.message)) }]),
       ...sourceItems(r),
     ];
     Menu.buildFromTemplate(tpl).popup({ window: win });
@@ -3295,7 +3287,6 @@ function confirmClose() {
   const lost = [];
   if (downloads && [...downloads.items.values()].some(d => d.state === 'progressing')) lost.push('Downloads still running will stop.');
   if (liveSave) lost.push('The site capture will not be saved.');
-  else if (traffic.state().on) lost.push('The site recording will be lost.');
   if (store.data.sessions.some(s => s.task && s.task.schedule && s.task.schedule.enabled && s.task.steps.length)) lost.push('Timed actions only run while the app is open.');
   const pick = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Close', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true, title: 'Session Browser', message: 'Close Session Browser?', ...(lost.length ? { detail: lost.join('\n') } : {}) });
   closeConfirmed = pick === 0;
@@ -3327,6 +3318,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); } else {
       tryShow(4);
     };
     downloads.on('started', r => dlBalloon(r, 'Downloading', [{ id: 'openwhen', label: isZip(r.name) ? 'Extract when complete' : 'Open when complete', icon: isZip(r.name) ? 'zip' : 'open', primary: true }], 9000, `Downloading ${r.name}`));
+    downloads.on('blocked', name => notify(`Couldn't rename ${name}. It may be open in another program. Retry from the Downloads list.`));
     downloads.on('done', r => {
       if (r.state === 'completed') {
         if (r.openWhenDone && isZip(r.name)) { if (toastCur && toastCur.kind === 'download') closeToast(); extractAndOpen(r.id); return; }

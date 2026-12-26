@@ -50,7 +50,7 @@ test('v69: the export file is saved without overwriting, and the app is wired up
   assert.equal(m.addText('traffic x.test.md', 'one').name, 'traffic x.test.md'); assert.equal(m.addText('traffic x.test.md', 'two').name, 'traffic x.test (1).md');
   assert.equal(fs.readFileSync(path.join(d, 'traffic x.test.md'), 'utf8'), 'one');
   const pre = read('src/preload.js'), main = read('src/main.js');
-  for (const c of ['start', 'stop', 'clear', 'list', 'detail', 'export', 'copy', 'save']) { assert.ok(pre.includes(`'tr:${c}'`), c); assert.match(main, new RegExp(`handle\\('tr:${c}',`)); }
+  assert.ok(!pre.includes("'tr:"));   // v79: the Site traffic tab and its channels are gone
   assert.match(main, /traffic\.recordingSession\(\) === id\) return false/); assert.match(main, /traffic\.recordingSession\(\) === s\.id \|\|/);
-  assert.ok(!/innerHTML/.test(read('src/ui/traffic.js')));
+  assert.ok(!/innerHTML/.test(read('src/ui/capture.js')));
 });

@@ -1,5 +1,6 @@
 'use strict';
-// v73: "Save this site's files": the page on screen and the files it loaded, written as a folder that can be browsed, zipped or opened offline.
+// v73, v79 ("Capture site"): the page and the files it loaded, written as a folder that can be browsed or opened offline.
+// v79 also keeps every page and frame loaded while capturing, and a copy of each different screen in screens/.
 // clicked.html is the page as it was left, refreshed.html as it looks after a reload (both with scripts removed, so they cannot blank themselves or
 // navigate away); original.html is what the server sent, and site.json lets src/localsite.js serve it like its own website (v75).
 // Nothing is blanked out: a page saved while signed in holds whatever it showed.
@@ -127,6 +128,49 @@ const SCROLL = `(async () => {
   for (const b of boxes) { if (!b) continue; const was = b.scrollTop; for (let i = 0; i < 30 && b.scrollTop + b.clientHeight < b.scrollHeight - 2; i++) { b.scrollTop += Math.max(200, b.clientHeight); await wait(); } b.scrollTop = was; }
 })()`;
 
+// v79: what a screen is made of: the visible elements and the words on headings and buttons (digits dropped, so a clock or score is not a new screen).
+const SIGNATURE = `(() => {
+  const out = new Set(['@' + location.href]);
+  for (const e of [...document.querySelectorAll('body *')].slice(0, 4000)) {
+    if (e.checkVisibility && !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+    out.add(e.localName + '#' + e.id + '.' + [...e.classList].slice(0, 2).join('.'));
+    if (/^(h1|h2|h3|button)$/.test(e.localName)) out.add('=' + (e.textContent || '').replace(/\\d+/g, '').trim().slice(0, 40));
+  }
+  return [...out];
+})()`;
+const MAX_SCREENS = 30, MAX_SCREEN_BYTES = 100 * 1048576;
+// How alike two signatures are (0 to 1). A different address is always a different screen.
+function alike(a, b) {
+  const url = s => [...s].filter(x => x[0] === '@').join();
+  if (url(a) !== url(b)) return 0;
+  let both = 0; for (const x of a) if (b.has(x)) both++;
+  return both / (a.size + b.size - both || 1);
+}
+const childFrames = wc => { try { return wc.mainFrame.framesInSubtree.filter(f => f !== wc.mainFrame && /^https?:/.test(f.url)).slice(0, 8); } catch { return []; } };
+// A frame that does not answer is left out rather than waited for.
+const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms).unref?.())]);
+async function signature(wc) {
+  const all = new Set(await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: SIGNATURE }]));
+  for (const f of childFrames(wc)) for (const x of await within(f.executeJavaScript(SIGNATURE), 1500).catch(() => [])) all.add((x[0] === '@' ? '@' : '') + 'frame ' + x);
+  return all;
+}
+// Keeps a copy of each screen that is unlike every one kept so far.
+function screenKeeper(wc) {
+  const kept = [], marks = []; let bytes = 0, before = null, timer = null, busy = Promise.resolve(), on = true;
+  async function look(settled) {
+    if (wc.isDestroyed() || kept.length >= MAX_SCREENS || bytes >= MAX_SCREEN_BYTES) return;
+    const now = await signature(wc), still = settled || (before && alike(before, now) > 0.95);
+    before = now;
+    if (!still || marks.some(m => alike(m, now) > 0.85)) return;
+    const shot = await snapshot(wc), frames = [];
+    for (const f of childFrames(wc)) { const html = await within(f.executeJavaScript(SNAPSHOT), 3000).catch(() => ''); if (html) frames.push({ url: noHash(f.url), html }); }
+    marks.push(now); kept.push({ ...shot, frames }); bytes += shot.html.length + frames.reduce((n, f) => n + f.html.length, 0);
+  }
+  const look1 = settled => (busy = busy.then(() => look(settled)).catch(() => {}));
+  const tick = () => { timer = setTimeout(async () => { await look1(false); if (on) tick(); }, 1000); timer.unref?.(); };
+  return { kept, now: () => look1(true), watch: tick, stop: async () => { on = false; clearTimeout(timer); await busy; } };
+}
+
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const snapshot = async wc => ({ url: noHash(wc.getURL()), html: await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: SNAPSHOT }]) });
 // v75: the files the page on screen already holds (pictures that came in after a click, say), read before the reload throws them away.
@@ -152,26 +196,35 @@ async function held(dbg, limits) {
 async function start(wc, limits = Limits.get({}), { live: watching = false, beforeLoad = null } = {}) {
   const dbg = wc.debugger, owned = !dbg.isAttached(); if (owned) dbg.attach('1.3');
   const got = new Map(), alias = new Map(), live = new Map(), pending = new Map(), reads = [];   // pending: id -> bytes so far
-  let bytes = 0, cut = false, over = 0, skipped = 0, last = Date.now(), firstDoc = '', mainFrame = '';
+  let bytes = 0, cut = false, over = 0, last = Date.now(), firstDoc = '', mainFrame = '';
+  // v80: every file the page asked for, so that one that did not arrive is fetched again or named
+  const wanted = new Map(), again = [], missed = [];
+  const want = (url, type) => { if (/^https?:/.test(url) && !wanted.has(url)) wanted.set(url, { type, why: 'its contents could not be read' }); };
+  const why = (url, text) => { const w = wanted.get(url); if (w) w.why = text; };
   const onMessage = (_e, method, p, sid) => {   // sid (v78): from a web worker
     if (!method.startsWith('Network.')) return;
     last = Date.now();
     if (method === 'Network.requestWillBeSent') {
       if (p.redirectResponse) alias.set(noHash(p.redirectResponse.url), noHash(p.request.url));
+      if (p.request.method === 'GET') want(noHash(p.request.url), p.type);
       // a file can also be the reply to a POST made by the page's code
       if (p.request.method === 'GET' || p.type === 'Fetch' || p.type === 'XHR') { live.set(p.requestId, { url: noHash(p.request.url), method: p.request.method, type: p.type, frame: p.frameId }); pending.set(p.requestId, 0); }
     } else if (method === 'Network.responseReceived') {
       const e = live.get(p.requestId); if (e) { e.type = p.type; e.status = p.response.status; e.mime = p.response.mimeType; }
+      else if (sid) want(noHash(p.response.url), 'Script');   // a worklet reports the answer but not the request, and its contents cannot be read
+      if (p.response.status >= 300) why(noHash(p.response.url), 'the server answered ' + p.response.status);
+      // v79: audio and video arrive in pieces; the whole file is asked for separately
+      if (e && e.status === 206 && e.method === 'GET' && /^https?:/.test(e.url) && !asked.has(e.url)) { asked.add(e.url); reads.push(whole(e.url, p.type)); }
     } else if (method === 'Network.dataReceived') { if (pending.has(p.requestId)) pending.set(p.requestId, pending.get(p.requestId) + (p.dataLength || 0)); }
-    else if (method === 'Network.loadingFailed') { pending.delete(p.requestId); }
+    else if (method === 'Network.loadingFailed') { pending.delete(p.requestId); const e = live.get(p.requestId); if (e) why(e.url, 'the request failed (' + (p.errorText || 'cancelled') + ')'); }
     else if (method === 'Network.loadingFinished') {
       const e = live.get(p.requestId), size = Math.max(pending.get(p.requestId) || 0, p.encodedDataLength || 0); pending.delete(p.requestId);
       const fetched = !!e && (e.type === 'Fetch' || e.type === 'XHR');
-      if (!e || !/^https?:/.test(e.url) || !(KEEP.has(e.type) || fetched) || (e.type === 'Document' && e.frame !== mainFrame) || (e.method === 'GET' && got.has(e.url))) return;
-      if (e.status !== 200) { if (e.status === 206) skipped++; return; }
+      if (!e || !/^https?:/.test(e.url) || !(KEEP.has(e.type) || fetched) || (e.method === 'GET' && got.has(e.url))) return;
+      if (e.status !== 200) return;
       // a data reply is never counted as "too large": only things that would have been saved
-      const wanted = !fetched || !/json|html|xml|text\/plain|event-stream/i.test(e.mime || '') || FILE_EXT.test(e.url.split('?')[0]);
-      if (size > limits.file) { if (wanted) over++; return; }
+      const keep = !fetched || !/json|html|xml|text\/plain|event-stream/i.test(e.mime || '') || FILE_EXT.test(e.url.split('?')[0]);
+      if (size > limits.file) { if (keep) { over++; why(e.url, 'over the file size limit'); } return; }
       reads.push(dbg.sendCommand('Network.getResponseBody', { requestId: p.requestId }, sid || undefined).then(r => {
         const body = Buffer.from(r.body, r.base64Encoded ? 'base64' : 'utf8');
         const mime = fetched ? fileType(e.url, e.mime, body) : e.mime;
@@ -179,14 +232,44 @@ async function start(wc, limits = Limits.get({}), { live: watching = false, befo
         if (body.length > limits.file) { over++; return; }
         if (got.size >= MAX_FILES || bytes + body.length > limits.saveTotal) { cut = true; return; }
         const key = e.method === 'GET' ? e.url : e.url + '#post' + p.requestId;
-        bytes += body.length; got.set(key, { body, mime, type: e.type }); if (e.type === 'Document' && !firstDoc) firstDoc = e.url;
-      }, () => { if (size > limits.file / 2) over++; else skipped++; }));
+        bytes += body.length; got.set(key, { body, mime, type: e.type }); if (e.type === 'Document' && e.frame === mainFrame && !firstDoc) firstDoc = e.url;
+      }, () => { if (size > limits.file / 2) { over++; why(e.url, 'over the file size limit'); } }));
     }
   };
+  const asked = new Set(), session = wc.session;
+  // The whole of a file the page only asked for in pieces, with the tab's own cookies.
+  async function whole(url, type) {
+    try {
+      const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 60000); timer.unref?.();
+      try {
+        const res = await session.fetch(url, { credentials: 'include', signal: stop.signal });
+        if (res.status !== 200) { why(url, 'the server answered ' + res.status); return; }
+        const chunks = []; let size = 0;
+        for await (const c of res.body) { size += c.length; if (size > limits.file) { over++; why(url, 'over the file size limit'); stop.abort(); return; } chunks.push(c); }
+        if (got.has(url)) return;
+        if (got.size >= MAX_FILES || bytes + size > limits.saveTotal) { cut = true; return; }
+        bytes += size; got.set(url, { body: Buffer.concat(chunks), mime: String(res.headers.get('content-type') || '').split(';')[0], type: type || 'Media' });
+      } finally { clearTimeout(timer); }
+    } catch (e) { why(url, 'it could not be downloaded again (' + e.message + ')'); }
+  }
+  // v80: what was asked for and is not here is downloaded again (files only: a data request is never repeated), and the rest is named.
+  async function recover(had) {
+    const here = url => got.has(url) || had.has(url) || alias.has(url);
+    const file = (url, w) => FILE_EXT.test(url.split('?')[0]) || /^(Script|Stylesheet|Image|Font|Media|Other|Manifest)$/.test(w.type);
+    const todo = [...wanted].filter(([url, w]) => !here(url) && file(url, w) && !/answered|over the/.test(w.why) && !asked.has(url));
+    for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(async ([url, w]) => { await whole(url, w.type); if (got.has(url)) again.push(url); }));
+    for (const [url, w] of wanted) {
+      // data replies are left out on purpose, and a 204 has nothing in it
+      if (here(url) || (!file(url, w) && w.type !== 'Document') || /answered 204/.test(w.why)) continue;
+      missed.push({ url: url.split('?')[0], why: w.why });
+    }
+  }
   dbg.on('message', onMessage);
   let closed = false, leave = null;
+  const screens = screenKeeper(wc);
   const cancel = async () => {
     if (closed) return; closed = true;
+    await screens.stop();
     dbg.removeListener('message', onMessage);
     if (leave) leave();
     if (wc.isDestroyed() || !dbg.isAttached()) return;
@@ -205,7 +288,7 @@ async function start(wc, limits = Limits.get({}), { live: watching = false, befo
   };
   try {
     const before = watching ? null : await snapshot(wc).catch(() => null);
-    const had = watching ? new Map() : await held(dbg, limits);
+    const had = await held(dbg, limits);
     if (beforeLoad) await beforeLoad({ maxTotalBufferSize: limits.saveTotal, maxResourceBufferSize: limits.file + 1048576 });   // v77: the traffic recorder starts here
     mainFrame = (await dbg.sendCommand('Page.getFrameTree')).frameTree.frame.id;
     if (!beforeLoad) await dbg.sendCommand('Network.enable', { maxTotalBufferSize: limits.saveTotal, maxResourceBufferSize: limits.file + 1048576 });   // else the recorder has enabled it, with these sizes
@@ -225,18 +308,28 @@ async function start(wc, limits = Limits.get({}), { live: watching = false, befo
     await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: SCROLL }]).catch(() => {});
     await quiet();
     const shown = await snapshot(wc);
+    if (watching) { await screens.now(); screens.watch(); }
+    const result = clicked => {
+      for (const [url, f] of had) if (!got.has(url) && !alias.has(url) && got.size < MAX_FILES && bytes + f.body.length <= limits.saveTotal) { got.set(url, f); bytes += f.body.length; }
+      for (const n of pending.values()) if (n > 1048576) skipped++;
+      return { got, alias, firstDoc, pageUrl: shown.url, shown: shown.html, clicked, screens: screens.kept, cut, over, missed, again: again.map(u => u.split('?')[0]) };
+    };
     return {
       cancel,
-      progress: () => ({ files: got.size, bytes }),
+      progress: () => ({ files: got.size, bytes, screens: screens.kept.length }),
       async finish(beforeClose) {   // v77: called while still attached, once quiet (stops the traffic recording)
         try {
-          if (watching) await quiet();
+          if (watching) { await screens.stop(); await quiet(); await screens.now(); }
           const clicked = watching ? await snapshot(wc) : before;
-          for (const [url, f] of had) if (!got.has(url) && !alias.has(url) && got.size < MAX_FILES && bytes + f.body.length <= limits.saveTotal) { got.set(url, f); bytes += f.body.length; }
-          for (const n of pending.values()) if (n > 1048576) skipped++;
+          await recover(had);
           if (beforeClose) await beforeClose();
-          return { got, alias, firstDoc, pageUrl: shown.url, shown: shown.html, clicked, cut, over, skipped };
+          return result(clicked);
         } finally { await cancel(); }
+      },
+      // v79: the tab was closed. What had arrived, and the last screen kept, are still here.
+      async salvage() {
+        try { await screens.stop(); await within(Promise.all(reads), 10000).catch(() => {}); await within(recover(had), 30000).catch(() => {}); return result(screens.kept[screens.kept.length - 1] || shown); }
+        finally { await cancel().catch(() => {}); }
       },
     };
   } catch (e) { await cancel(); throw e; }
@@ -244,10 +337,10 @@ async function start(wc, limits = Limits.get({}), { live: watching = false, befo
 const capture = async (wc, limits, how) => (await start(wc, limits, how)).finish();
 
 // Writes what finish() returned into `dir`, which must not exist yet.
-function write(dir, { got, alias, firstDoc, pageUrl, shown, clicked }) {
+function write(dir, { got, alias, firstDoc, pageUrl, shown, clicked, screens = [] }) {
   const docUrl = got.has(pageUrl) && got.get(pageUrl).type === 'Document' ? pageUrl : firstDoc;
   const name = namer(), map = new Map();
-  for (const [url, f] of got) if (f.type !== 'Document') map.set(url, name(url.replace(/#post.*$/, '?' + url.split('#post')[1]).replace(/\?undefined$/, ''), f.mime));
+  for (const [url, f] of got) if (url !== docUrl) map.set(url, name(url.replace(/#post.*$/, '?' + url.split('#post')[1]).replace(/\?undefined$/, ''), f.mime));
   const follow = u => { for (let i = 0; i < 5 && alias.has(u); i++) u = alias.get(u); return u; };
   for (const from of alias.keys()) { const to = map.get(follow(from)); if (to) { if (got.has(from) && got.has(follow(from))) got.delete(from); map.set(from, to); } }
   map.set(pageUrl, 'refreshed.html'); if (docUrl) map.set(docUrl, 'refreshed.html');
@@ -257,12 +350,17 @@ function write(dir, { got, alias, firstDoc, pageUrl, shown, clicked }) {
   const put = (rel, data) => { const file = path.join(dir, ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, data, { flag: 'wx' }); files++; bytes += Buffer.byteLength(data); };
   const done = new Set();
   for (const [url, f] of got) {
-    const rel = map.get(url); if (f.type === 'Document' || !rel || done.has(rel)) continue;
+    const rel = map.get(url); if (url === docUrl || !rel || !rel.startsWith('files/') || done.has(rel)) continue;
     done.add(rel);
-    put(rel, /^text\/css/i.test(f.mime) ? rewriteCss(f.body.toString('utf8'), url, rel, map) : f.body);
+    put(rel, /^text\/css/i.test(f.mime) ? rewriteCss(f.body.toString('utf8'), url, rel, map) : f.type === 'Document' && /html/i.test(f.mime) ? rewriteHtml(f.body.toString('utf8'), url, rel, map) : f.body);
   }
   put('refreshed.html', rewriteHtml(shown, pageUrl, 'refreshed.html', map));
   if (clicked) put('clicked.html', rewriteHtml(clicked.html, clicked.url, 'clicked.html', map));
+  screens.forEach((s, i) => {
+    const n = 'screens/' + String(i + 1).padStart(2, '0');
+    put(n + '.html', rewriteHtml(s.html, s.url, n + '.html', map));
+    (s.frames || []).forEach((x, k) => put(`${n}-frame${k + 1}.html`, rewriteHtml(x.html, x.url, `${n}-frame${k + 1}.html`, map)));
+  });
   if (docUrl) {
     put('original.html', rewriteHtml(got.get(docUrl).body.toString('utf8'), docUrl, 'original.html', map));
     // where each of the website's own addresses was saved, for serving original.html (src/localsite.js)
@@ -271,7 +369,7 @@ function write(dir, { got, alias, firstDoc, pageUrl, shown, clicked }) {
     fs.writeFileSync(path.join(dir, 'site.json'), JSON.stringify({ v: 1, page: at(home), files: own }), { flag: 'wx' });
   }
   const models = copyModels(got, put);
-  return { files, bytes, models };
+  return { files, bytes, models, screens: screens.length };
 }
 // v74: 3D models are also put together in models/, easy to find and drag elsewhere. A .gltf comes with the files it names.
 function copyModels(got, put) {
@@ -299,4 +397,4 @@ function copyModels(got, put) {
   }
   return count;
 }
-module.exports = { capture, start, write, rewriteHtml, rewriteCss, namer, part, fileType, MAX_FILES, SNAPSHOT };
+module.exports = { capture, start, write, alike, rewriteHtml, rewriteCss, namer, part, fileType, MAX_FILES, SNAPSHOT };

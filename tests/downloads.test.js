@@ -17,7 +17,7 @@ function fakeItem(name, url = 'https://files.example.com/a/b?token=SECRET', tota
     isPaused: () => paused, canResume: () => true,
     cancel: () => it.emit('done', {}, 'cancelled'),
     progress: n => { got = n; it.emit('updated', {}, 'progressing'); },
-    finish: () => { got = total; if (saved) fs.writeFileSync(saved, 'x'); it.emit('done', {}, 'completed'); }
+    finish: () => { got = total; if (saved) fs.writeFileSync(saved, 'x:' + saved); /* v81: identical files are linked, so each gets its own contents */ it.emit('done', {}, 'completed'); }
   });
   return it;
 }

@@ -2,7 +2,7 @@
 // v78: what a Web Worker loads is reported on the worker's own DevTools channel, not the tab's. This attaches to each worker (and workers started
 // by workers) and holds it until everyone listening (the file saver, the traffic recorder) has switched recording on for it. Their events then
 // arrive on debugger 'message' with that channel's id as the fourth argument. Shared workers belong to the browser, not the tab, and are not reached.
-const TYPES = new Set(['worker']);
+const TYPES = new Set(['worker', 'iframe', 'worklet']);   // v80: audio worklets   // v79: frames from another website run apart from the tab, like workers
 const AUTO = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 const taps = new WeakMap();   // debugger -> { users: Set<setup>, sessions: Set<id>, listener, gone }
 
@@ -13,7 +13,7 @@ function create(dbg) {
     if (method === 'Target.detachedFromTarget') return void t.sessions.delete(p.sessionId);
     if (method !== 'Target.attachedToTarget') return;
     const sid = p.sessionId;
-    if (!TYPES.has(p.targetInfo.type)) {   // a frame or anything else: let it run and leave it alone
+    if (!TYPES.has(p.targetInfo.type)) {   // anything else: let it run and leave it alone
       await send('Runtime.runIfWaitingForDebugger', {}, sid).catch(() => {});
       return void send('Target.detachFromTarget', { sessionId: sid }, parent || undefined).catch(() => {});
     }

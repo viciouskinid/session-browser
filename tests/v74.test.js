@@ -32,6 +32,6 @@ test('v74: a .gltf cannot name a file outside its models folder', () => {
 });
 test('v74: the warnings and the one-off increase are wired up', () => {
   const p = read('src/preload.js'), m = read('src/main.js');
-  for (const c of ['tr:raise', 'site:again', 'site-warn']) assert.ok(p.includes(`'${c}'`), c);
-  assert.match(m, /saveSite\(CaptureLimits\.RAISE, savedOver\.live\)/); assert.match(m, /settings: \(\) => store\.data\.ui/);
+  for (const c of ['site:again', 'site-warn']) assert.ok(p.includes(`'${c}'`), c);
+  assert.match(m, /saveSite\(CaptureLimits\.RAISE\)/); assert.match(m, /settings: \(\) => store\.data\.ui/); assert.match(m, /if \(factor > 1\) await traffic\.raise\(\)/);
 });

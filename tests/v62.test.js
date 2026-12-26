@@ -1,11 +1,9 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), path = require('path'), os = require('os'), { EventEmitter } = require('events');
 const src = f => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8');
-test('v62: Clear highlight is the first item of the Highlight submenu', () => {
-  const m = src('main.js'), h = m.slice(m.indexOf('function highlightMenu'), m.indexOf('function accountMenu'));
-  const ret = h.slice(h.indexOf('return ['));
-  assert.ok(ret.indexOf('Clear highlight') < ret.indexOf('Alarm.PALETTE') && ret.indexOf('Clear highlight') < ret.indexOf('Other colour'));
-  assert.match(ret, /Clear highlight[^\n]*\n\s*\{ type: 'separator' \}/);
+test('v62: Clear highlight comes first in the Highlight menu (v83: it moved there from the panel)', () => {
+  const m = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'main.js'), 'utf8');
+  assert.ok(m.indexOf("label: 'Clear highlight'") > 0 && m.indexOf("label: 'Clear highlight'") < m.indexOf("label: 'Colour picker…'"));
 });
 function fake(name) { const it = new EventEmitter(); Object.assign(it, { getFilename: () => name, getURL: () => 'https://x.test/a', getTotalBytes: () => 3, getReceivedBytes: () => 3, setSavePath() {}, isPaused: () => false, canResume: () => false }); return it; }
 test('v62: a download that clashes keeps the wanted name and offers it once finished; a swap clears it', async () => {
@@ -27,6 +25,6 @@ test('v62: a download that clashes keeps the wanted name and offers it once fini
 });
 test('v62: the downloads panel registers the clash once, with the existing Rename existing? button', () => {
   const u = src('ui/downloads.js');
-  assert.match(u, /function noteDownloadClashes\(\)/); assert.match(u, /clashSeen\.has\(d\.id\)/); assert.match(u, /sb\.on\('downloads', p => \{ P = p; noteDownloadClashes\(\); render\(\); \}\)/);
+  assert.match(u, /function noteDownloadClashes\(\)/); assert.match(u, /clashSeen\.has\(key\)/); assert.match(u, /sb\.on\('downloads', p => \{ P = p; noteDownloadClashes\(\); render\(\); \}\)/);
   assert.match(u, /conflicts\.has\(d\.id\) \? el\('button', \{ type: 'button', class: 'swap'/);
 });

@@ -24,8 +24,7 @@ test('a worker is held until recording is on, then let go; leaving turns attachi
   assert.strictEqual(dbg.listenerCount('message'), 0);
 });
 test('wiring', () => {
-  assert.match(src('preload.js'), /'tr:hideSite'/);
-  assert.match(src('ui/downloads.html'), /id="trhide" checked/);
+  assert.match(src('ui/settings.js'), /'hideSite', 'Capture: remove the website’s address/);
   assert.match(src('store.js'), /ui\.hideSite = patch\.hideSite/);
   assert.match(src('traffic.js'), /tap\.join\(dbg/);
   assert.match(src('sitesave.js'), /tap\.join\(dbg/);

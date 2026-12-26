@@ -1,6 +1,6 @@
 {
   "name": "session-browser",
-  "version": "0.5.0",
+  "version": "83.0.0",
   "description": "A desktop browser with website tabs and multiple isolated logins per website.",
   "main": "src/main.js",
   "scripts": {

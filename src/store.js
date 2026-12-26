@@ -363,6 +363,7 @@ class Store {
     if (typeof patch.showCpu === 'boolean') ui.showCpu = patch.showCpu;   // header readouts: CPU off, RAM on unless chosen otherwise
     if (typeof patch.showRam === 'boolean') ui.showRam = patch.showRam;
     if (Array.isArray(patch.recentColors)) ui.recentColors = Alarm.cleanColors(patch.recentColors);   // non-standard highlight colours used lately
+    if (Array.isArray(patch.usedColors)) ui.usedColors = Alarm.cleanUsed(patch.usedColors);   // v83: the Highlight panel's Recent column
     if (Array.isArray(patch.recentAlarms)) ui.recentAlarms = Alarm.cleanRecent(patch.recentAlarms);   // alarms used lately, for the Reuse list
     // timed actions (v38): how a run looks and behaves (defaults: hidden, tell me only when one fails, catch up 10 minutes, open a closed account, not paused, do not keep the computer awake)
     if (['hidden', 'shown'].includes(patch.taskShow)) ui.taskShow = patch.taskShow;

@@ -85,9 +85,8 @@ function buildMainMenu(s, a) {
     { label: 'Use a saved login…', icon: 'key', accelerator: 'CmdOrCtrl+Shift+L', enabled: !!(s.hasPage && s.canSuggest), click: () => a.suggestLogin() },
     { label: 'Open in system browser', icon: 'external', enabled: !!s.hasPage, click: () => a.external() },
     ...(s.capturing   // v75: a capture is running while the page is used
-      ? [{ label: 'Finish saving this site', icon: 'save', click: () => a.saveFinish() }, { label: 'Cancel saving this site', icon: 'exit', click: () => a.saveCancel() }]
-      : [{ label: 'Save this site\'s files', icon: 'save', enabled: !!s.hasPage, click: () => a.saveSite() }, { label: 'Record and save while I use the page', icon: 'save', enabled: !!s.hasPage, click: () => a.saveLive() }]),
-    { label: 'Record site traffic…', icon: 'search', enabled: !!s.hasView, click: () => a.traffic() },
+      ? [{ label: 'Finish capture', icon: 'save', click: () => a.saveFinish() }, { label: 'Cancel capture', icon: 'exit', click: () => a.saveCancel() }]
+      : [{ label: 'Capture site', icon: 'save', enabled: !!s.hasPage, click: () => a.capture() }]),
     { label: 'Site scripts…', icon: 'settings', click: () => a.scripts() },
     { type: 'separator' },
     { label: 'Exit', icon: 'exit', click: () => a.exit() }

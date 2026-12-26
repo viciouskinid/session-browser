@@ -40,7 +40,7 @@ function openSettings(cat) {
   const takeBy = (kids, test) => kids.filter(k => test(sidOf(k)));
   const page = (title, intro, kids) => fill(content, el('h4', {}, title), intro ? el('p', { class: 'shint' }, intro) : null, ...kids);
   function drawGeneralPage() { const k = capture(drawGeneral); window.tkLogRefresh = null;
-    page('General', 'How new tabs start, how the address bar searches, new windows from pages, and downloads.', takeIds(k, ['home', 'engine', 'sameSiteOpen', 'devDock', 'peakSpeed', 'autoRename', 'downloadDir', 'captureReplyMB', 'captureTotalMB', 'saveFileMB', 'saveTotalMB'])); }
+    page('General', 'How new tabs start, how the address bar searches, new windows from pages, and downloads.', takeIds(k, ['home', 'engine', 'sameSiteOpen', 'devDock', 'peakSpeed', 'autoRename', 'downloadDir', 'hideSite', 'captureReplyMB', 'captureTotalMB', 'saveFileMB', 'saveTotalMB'])); }
   function drawSpellingPage() { const k = capture(drawGeneral); window.tkLogRefresh = null;
     page('Spelling and words', 'Red underlines, suggestions, your own words, and looking words up.', takeIds(k, ['spellLanguage', 'customWords', 'hoverSpell', 'dblSpell', 'spellLog', 'synonymLookup', 'dictionarySource'])); }
   function drawTasksPage() { const k = capture(drawGeneral);
@@ -214,10 +214,11 @@ function openSettings(cat) {
             el('div', { class: 'srow' }, el('button', { type: 'button', class: 'btn', onclick: async () => { await save({ maxDownloadSpeed: null }); redraw(); } }, 'Reset record')))
           : el('div', { class: 'shint' }, 'Nothing recorded yet. The fastest speed of any download is kept here, with its date and time.')),
       check({ class: 'sfield', 'data-sid': 'autoRename' }, 'autoRenameExisting', 'When a name is already taken, rename the existing file automatically', 'Off by default: a new file is saved as “name (1)” and the list offers “Rename existing?”. On: the new file (or the file you rename) takes the name straight away, the old file becomes “name (1)”, and the list offers Revert.', !!ui().autoRenameExisting),
-      sizeRow({ class: 'sfield', 'data-sid': 'captureReplyMB' }, 'captureReplyMB', 'Recording: largest reply kept', 'Text replies longer than this are cut off while recording site traffic. The panel tells you and can raise it for one recording.', [1, 2, 4, 8, 16, 32], 4),
-      sizeRow({ class: 'sfield', 'data-sid': 'captureTotalMB' }, 'captureTotalMB', 'Recording: most kept in one recording', 'Everything a recording holds, in memory.', [50, 100, 200, 400], 100),
-      sizeRow({ class: 'sfield', 'data-sid': 'saveFileMB' }, 'saveFileMB', 'Saving a site: largest file', 'A larger file (a 3D model or a video, say) is left out of “Save this site’s files”. You are told and can save again with a higher limit.', [50, 100, 150, 250], 150),
-      sizeRow({ class: 'sfield', 'data-sid': 'saveTotalMB' }, 'saveTotalMB', 'Saving a site: most in one save', 'All the files of one saved site together.', [200, 400, 600, 1000], 200),
+      check({ class: 'sfield', 'data-sid': 'hideSite' }, 'hideSite', 'Capture: remove the website’s address from traffic.md', 'The address becomes site.example in that file. The saved pages and the zip’s name keep the real one.', ui().hideSite !== false),
+      sizeRow({ class: 'sfield', 'data-sid': 'captureReplyMB' }, 'captureReplyMB', 'Capture: largest reply kept', 'Text replies longer than this are cut off in traffic.md. You are told and can capture again with a higher limit.', [1, 2, 4, 8, 16, 32], 4),
+      sizeRow({ class: 'sfield', 'data-sid': 'captureTotalMB' }, 'captureTotalMB', 'Capture: most traffic kept', 'All the replies of one capture, held in memory.', [50, 100, 200, 400], 100),
+      sizeRow({ class: 'sfield', 'data-sid': 'saveFileMB' }, 'saveFileMB', 'Capture: largest file', 'A larger file (a 3D model or a video, say) is left out. You are told and can capture again with a higher limit.', [50, 100, 150, 250], 150),
+      sizeRow({ class: 'sfield', 'data-sid': 'saveTotalMB' }, 'saveTotalMB', 'Capture: most saved files', 'All the files of one capture together.', [200, 400, 600, 1000], 200),
       el('div', { class: 'sfield', 'data-sid': 'downloadDir' }, el('div', { class: 'slabel' }, 'Download folder'),
         el('div', { class: 'sdir', title: S.downloadDir || '' }, S.downloadDir || ''),
         el('div', { class: 'shint' }, isDefault ? 'The default: a folder named after the application inside your Downloads folder. It is created when the first file arrives.' : 'A folder you chose.'),
@@ -366,7 +367,7 @@ function openSettings(cat) {
   function drawAbout() {
     put(el('h4', {}, 'About'), el('img', { class: 'applogo', src: 'logo.png', alt: 'Session Browser logo', width: '72', height: '72', style: 'margin:0 0 12px' }),
       el('p', {}, 'Session Browser keeps each account of a website in its own isolated session.'),
-      el('dl', { class: 'sabout', 'data-sid': 'aboutApp' }, el('dt', {}, 'Version'), el('dd', {}, S.appVersion || ''), el('dt', {}, 'Build'), el('dd', {}, buildText().replace(/^Build /, '')),
+      el('dl', { class: 'sabout', 'data-sid': 'aboutApp' }, el('dt', {}, 'Version'), el('dd', {}, S.appVersion ? 'v' + S.appVersion.split('.')[0] : ''), el('dt', {}, 'Build'), el('dd', {}, buildText().replace(/^Build /, '')),
         el('dt', {}, 'Themes'), el('dd', {}, `${Themes.BUILTIN.length} built in, ${customs().length} custom`)),
       el('h4', { style: 'margin-top:18px', 'data-sid': 'planned' }, 'Planned'),
       el('p', { class: 'shint' }, 'Ideas that are not built yet. Nothing here works today.'),
