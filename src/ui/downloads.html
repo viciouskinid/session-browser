@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="downloads.css">
 <link rel="stylesheet" href="explorer.css">
+<link rel="stylesheet" href="traffic.css">
 </head>
 <body>
   <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize this panel" tabindex="0" title="Drag to resize"></div>
@@ -17,6 +18,8 @@
       <button type="button" id="folder" class="ib" title="Open the Downloads folder"></button>
       <button type="button" id="clear" class="ib" title="Clear all: remove finished downloads from this list (the files are kept)"></button>
     </header>
+    <div id="sitecap" class="sizewarn" role="status" hidden><span>Recording and saving this site. Use the page, then press Finish.</span><button type="button" id="sitefinish" class="btn sm primary">Finish and save</button><button type="button" id="sitecancel" class="btn sm">Cancel</button></div>
+    <div id="sitewarn" class="sizewarn" role="alert" hidden><span></span><button type="button" id="siteagain" class="btn sm">Save again with higher limits, this once</button><button type="button" id="sitewarnx" class="btn sm">Dismiss</button></div>
     <div class="search"><input id="q" type="search" placeholder="Search downloads" aria-label="Search downloads" autocomplete="off" spellcheck="false"></div>
     <div id="list" role="list"></div>
     <footer id="dlfoot" aria-live="polite" hidden></footer>
@@ -31,6 +34,48 @@
     <div id="exview" hidden>
       <div id="extools"></div>
       <div id="exbody"></div>
+    </div>
+  </section>
+  <section id="tab-traffic" class="tab" hidden>
+    <header><h1>Site traffic</h1></header>
+    <div id="trmain">
+      <div class="trbar">
+        <button type="button" id="trrec" class="btn sm primary">Record this tab</button>
+        <button type="button" id="trreload" class="btn sm" title="Start recording, then reload the page without the cache or service workers">Record and reload</button>
+        <button type="button" id="trexport" class="btn sm">Export for AI</button>
+        <button type="button" id="trclear" class="btn sm">Clear</button>
+        <button type="button" id="trtime" class="btn sm" title="Clicks, requests and screen changes in time order">Timeline</button>
+        <button type="button" id="trscripts" class="btn sm">Site scripts</button>
+      </div>
+      <label class="trhide" title="In exports, the website's address becomes site.example"><input type="checkbox" id="trhide" checked> Remove the website's address</label>
+      <div id="trstatus" role="status"></div>
+      <div id="trwarn" class="sizewarn" role="alert" hidden><span></span><button type="button" id="trraise" class="btn sm"></button></div>
+      <input id="trsearch" type="search" placeholder="Search addresses and data" aria-label="Search recorded requests">
+      <div id="trlist" role="list"></div>
+    </div>
+    <div id="trdetail" hidden></div>
+    <div id="trpreview" hidden>
+      <div class="trbar">
+        <button type="button" id="trback" class="btn sm">‹ Requests</button>
+        <button type="button" id="trsave" class="btn sm primary">Save to Downloads</button>
+        <button type="button" id="trcopy" class="btn sm">Copy</button>
+      </div>
+      <p class="vnote">Read this before you share it. Automatic redaction can miss things, such as names inside addresses. You can edit the text here.</p>
+      <textarea id="trtext" spellcheck="false" aria-label="Export preview"></textarea>
+    </div>
+  </section>
+  <section id="tab-scripts" class="tab" hidden>
+    <header><h1>Site scripts</h1></header>
+    <div id="ssmain">
+      <p class="vnote">A script runs on one website, in every account on it, with everything you can do there. Only add code you have read and trust, and check the website allows automation.</p>
+      <div class="trbar"><button type="button" id="ssadd" class="btn sm primary">Add a script</button></div>
+      <div id="sslist" role="list"></div>
+    </div>
+    <div id="ssedit" hidden>
+      <label class="sslab">Name<input id="ssname" type="text" maxlength="60" spellcheck="false"></label>
+      <label class="sslab">Website<input id="sssite" type="text" spellcheck="false" placeholder="https://example.com"></label>
+      <label class="sslab grow">Script<textarea id="sscode" spellcheck="false"></textarea></label>
+      <div class="trbar"><button type="button" id="sssave" class="btn sm primary">Save</button><button type="button" id="sscancel" class="btn sm">Cancel</button><button type="button" id="ssdel" class="btn sm">Delete</button></div>
     </div>
   </section>
   <section id="tab-passwords" class="tab" hidden>
@@ -49,6 +94,8 @@
   <script src="icons.js"></script>
   <script src="downloads.js"></script>
   <script src="explorer.js"></script>
+  <script src="traffic.js"></script>
+  <script src="sitescripts.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>

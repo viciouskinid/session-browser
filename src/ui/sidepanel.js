@@ -27,14 +27,16 @@ window.addEventListener('blur', hideShown);
 document.addEventListener('visibilitychange', () => { if (document.hidden) hideShown(); });
 
 function showTab(t) {
-  tab = ['downloads', 'passwords', 'sessions'].includes(t) ? t : 'downloads';
-  document.title = { downloads: 'Downloads', passwords: 'Saved passwords', sessions: 'Saved sessions' }[tab];
-  for (const id of ['downloads', 'passwords', 'sessions']) $('#tab-' + id).hidden = id !== tab;
+  tab = ['downloads', 'passwords', 'sessions', 'traffic', 'scripts'].includes(t) ? t : 'downloads';
+  document.title = { downloads: 'Downloads', passwords: 'Saved passwords', sessions: 'Saved sessions', traffic: 'Site traffic', scripts: 'Site scripts' }[tab];
+  for (const id of ['downloads', 'passwords', 'sessions', 'traffic', 'scripts']) $('#tab-' + id).hidden = id !== tab;
   if (typeof exploreSync === 'function') exploreSync(tab);   // v66: the explorer is part of the Downloads tab
   if (tab !== 'passwords') clearShown();
   if (tab === 'passwords') loadPasswords();
   if (tab === 'sessions') renderSessions();
   say('');
+  if (tab === 'traffic') trafficShow();   // v69
+  if (tab === 'scripts') scriptsShow();   // v72
 }
 
 // ---- Passwords: site + username only. The passwords themselves never reach this page.

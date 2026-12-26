@@ -107,3 +107,6 @@ body:hover #list::-webkit-scrollbar-thumb:hover,body:hover .scroll::-webkit-scro
 /* an extracted folder that took the place of its zip */
 .tile.folder{background:var(--accent);color:var(--on-accent,#fff)}
 .tile.folder svg{width:20px;height:20px}
+
+/* v78 */
+.trhide{display:flex;align-items:center;gap:6px;font-size:12px;margin:4px 0;cursor:pointer}

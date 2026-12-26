@@ -440,3 +440,9 @@ body.sbmini #sidebar .ghead{flex-direction:column;margin:4px 0;gap:4px}
 body.sbmini #sidebar .stab[aria-selected=false],body.sbmini #sidebar .trail{display:none}
 body.sbmini #sidebar .stabs,body.sbmini #sidebar .trail{flex-direction:column}
 body.sbmini #sidebar .acclist{width:100%}
+/* v69: shown in the toolbar only while site traffic is being recorded */
+#toolbar #trafficbtn svg{width:18px;height:18px;fill:#d93025;vertical-align:middle}
+#toolbar #trafficbtn[hidden]{display:none}
+
+/* v77: accounts picked with Ctrl / Shift */
+.item.picked{outline:2px solid var(--accent);outline-offset:-2px;border-radius:10px;background:var(--accent-bg)}

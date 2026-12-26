@@ -47,7 +47,7 @@ test('v67: wiring: channels, handlers, click behaviour, menus, extract does not 
   const pre = read('src/preload.js'), main = read('src/main.js'), ui = read('src/ui/explorer.js'), dls = read('src/ui/downloads.js');
   for (const ch of ['ex:openhtml', 'ex:rename']) { assert.ok(pre.includes(`'${ch}'`), ch); assert.match(main, new RegExp(`handle\\('${ch}'.*dl\\);`), ch); assert.match(ch, /^[a-z]+:[A-Za-z]+$/); }
   for (const ev of ['dl-explore', 'ex-view', 'ex-rename']) assert.ok(pre.includes(`'${ev}'`), ev);
-  assert.match(main, /if \(deleteAfter \|\| !first\) \{ const err = await shell\.openPath/, 'a first plain extraction opens nothing');
+  assert.match(main, /if \(!first && !deleteAfter\) return exploreInPanel\(id\);/, 'v77: unzipping never opens the system file manager');
   assert.match(main, /label: 'Open in the system file manager'/); assert.match(main, /label: 'Explore here'/); assert.match(main, /label: 'View here \(text or picture\)'/); assert.match(main, /label: 'Open in a new tab'/); assert.match(main, /label: 'Rename…', click: \(\) => tellPanel\('ex-rename'/);
   assert.match(main, /Go to that account's tab/); assert.match(main, /Open its page in that account/); assert.match(main, /Copy the page address/); assert.match(main, /Source account not recorded/);
   assert.match(main, /\.\.\.sourceItems\(r\),\n    \];/); assert.match(main, /\.\.\.\(src \? sourceItems\(src\) : \[\]\)/);

@@ -32,9 +32,10 @@ const draw = info => {
   const av = $('avatar'); av.textContent = info.initial || '?'; av.className = info.kind === 'un' ? 'pending' : '';
   av.style.background = info.kind === 'un' ? '' : info.avBg || '';
   const ring = $('ring'); ring.style.setProperty('--c', info.ring || 'transparent'); ring.toggleAttribute('data-dashed', !!info.dashed);
-  const tk = $('tk'); tk.classList.toggle('on', !!info.task); tk.classList.toggle('run', !!info.taskRun);
+  const tk = $('tk'); tk.classList.toggle('on', !!info.task); tk.classList.toggle('run', !!info.taskRun); tk.title = info.taskTip || '';
   const dot = $('dot'); dot.hidden = !info.dot; dot.style.setProperty('--d', info.dot || 'transparent');
   $('label').textContent = info.label || ''; $('sub').textContent = info.sub || ''; $('sub').className = info.err ? 'err' : '';
+  $('av').title = info.kind !== 'un' && /^https?:/i.test(info.home || '') ? 'Go to ' + info.home : '';
   document.body.classList.toggle('sel', !!info.sel); document.body.classList.toggle('closed', !!info.closed);
   $('card').setAttribute('aria-label', [info.label, info.sub].filter(Boolean).join('. '));
   const card = $('card'); card.style.width = ''; const full = Math.ceil(card.getBoundingClientRect().width);
@@ -42,5 +43,6 @@ const draw = info => {
   card.classList.remove('grown'); RailHover.slide(card, 64, full); requestAnimationFrame(() => card.classList.add('grown'));
 };
 sb.on('mini-row', draw);
-$('card').addEventListener('click', () => { if (cur && cur.kind !== 'head') sb.invoke('mini:act', { act: cur.kind === 'un' ? 'new' : 'select', id: cur.id, wsId: cur.wsId }); });
+// v76: on the avatar itself, a click goes to the tab's starting address; anywhere else it just shows the account.
+$('card').addEventListener('click', e => { if (cur && cur.kind !== 'head') sb.invoke('mini:act', { act: cur.kind === 'un' ? 'new' : e.ctrlKey || e.metaKey ? 'pick' : e.target.closest('#av') ? 'home' : 'select', id: cur.id, wsId: cur.wsId }); });
 $('card').addEventListener('contextmenu', e => { e.preventDefault(); if (cur && cur.kind !== 'un') sb.invoke('mini:act', { act: 'ctx', id: cur.id }); });

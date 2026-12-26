@@ -75,6 +75,72 @@ function view(root, rel) {
   } finally { fs.closeSync(fd); }
 }
 
+// v68: "Copy contents". The WHOLE file, never a silently cut-off copy: above COPY_MAX it is refused.
+const COPY_MAX = 5 * 1024 * 1024;
+// Is it worth offering? Known text extensions, or an unknown / missing one whose start is valid UTF-8. Pictures, PDFs and anything with a NUL byte are not.
+function isText(file) {
+  const x = ext(path.basename(file)); if (IMAGES[x] || x === 'pdf') return false;
+  let fd; try {
+    fd = fs.openSync(file, 'r');
+    const st = fs.fstatSync(fd); if (!st.isFile()) return false;
+    const buf = Buffer.alloc(Math.min(st.size, 8000)); fs.readSync(fd, buf, 0, buf.length, 0);
+    if (buf.indexOf(0) !== -1) return false;
+    if (TEXTS.has(x)) return true;
+    if (buf.subarray(0, 5).toString('latin1') === '%PDF-') return false;
+    new TextDecoder('utf-8', { fatal: true }).decode(buf, { stream: true });   // stream: a character cut at the end is fine
+    return true;
+  } catch { return false; } finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+function textContent(root, rel) {
+  const file = resolveIn(root, rel);
+  if (!isText(file)) throw new Error('This is not a text file.');
+  const size = fs.statSync(file).size;
+  if (size > COPY_MAX) throw new Error('This file is over 5 MB, too large to copy. Open it in the system app instead.');
+  const buf = fs.readFileSync(file);
+  if (buf.indexOf(0) !== -1) throw new Error('This is not a text file.');
+  return buf.toString('utf8').replace(/^\uFEFF/, '');
+}
+
+// v71: dragging folders onto a page. A page that receives a folder reads everything in it, following links, so the whole tree is checked first:
+// no link may lead outside the opened folder (or be broken or loop), and at most DRAG_MAX files go in one drag.
+const DRAG_MAX = 500, WALK_MAX = 5000;
+function walk(root, dir, rel, out, stack, seen) {
+  if (stack.has(dir)) throw new Error('This folder has a link that loops back on itself, so it is not dragged.');
+  stack.add(dir);
+  for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (++seen.n > WALK_MAX) throw new Error('This folder is too large to drag.');
+    let p = path.join(dir, d.name), isDir = d.isDirectory(), isFile = d.isFile();
+    if (d.isSymbolicLink()) {
+      let t; try { t = fs.realpathSync(p); } catch { t = null; }
+      if (!t || !inside(root, t)) throw new Error('This folder has a link that leads outside the folder you opened, so it is not dragged.');
+      const st = fs.statSync(t); isDir = st.isDirectory(); isFile = st.isFile(); p = t;
+    }
+    const r = rel ? rel + '/' + d.name : d.name;
+    if (isDir) walk(root, p, r, out, stack, seen);
+    else if (isFile) { out.push(r); if (out.length > DRAG_MAX) throw new Error(`That is more than ${DRAG_MAX} files. Open the folder and drag a smaller part.`); }
+  }
+  stack.delete(dir);
+}
+// rels (files and / or folders; "" = the opened folder itself) -> the real paths to hand to the drag.
+function dragPaths(root, rels) {
+  const out = [], files = [], seen = { n: 0 };
+  if (rels.length > DRAG_MAX) throw new Error(`That is more than ${DRAG_MAX} items.`);
+  for (const rel of rels) {
+    const p = resolveIn(root, rel), st = fs.statSync(p);
+    if (st.isDirectory()) walk(root, p, rel, files, new Set(), seen);
+    else if (st.isFile()) { files.push(rel); if (files.length > DRAG_MAX) throw new Error(`That is more than ${DRAG_MAX} files. Drag a smaller part.`); }
+    else continue;
+    out.push(p);
+  }
+  if (!out.length) throw new Error('There is nothing to drag.');
+  return out;
+}
+// Every file in a folder and its subfolders, as paths inside the opened folder (for sites that only take files).
+function filesUnder(root, rel) {
+  const p = resolveIn(root, rel); if (!fs.statSync(p).isDirectory()) throw new Error('That is not a folder.');
+  const out = []; walk(root, p, String(rel || ''), out, new Set(), { n: 0 }); return out;
+}
+
 // v67: rename inside the folder. The new name is one plain name (no slash, no "." / ".."), and nothing is ever overwritten.
 function rename(root, rel, newName) {
   const src = resolveIn(root, rel);
@@ -90,4 +156,10 @@ function rename(root, rel, newName) {
   return { name, rel: [...String(rel).split('/').slice(0, -1), name].join('/') };
 }
 
-module.exports = { openRoot, resolveIn, list, view, rename, inside, PAGE, TEXT_MAX, IMAGE_MAX, IMAGES };
+// v75: how many links a folder holds (a zip leaves them out, so such a folder is not replaced by its zip).
+function links(dir) {
+  let n = 0;
+  for (const e of require('fs').readdirSync(dir, { withFileTypes: true })) n += e.isSymbolicLink() || !(e.isFile() || e.isDirectory()) ? 1 : e.isDirectory() ? links(require('path').join(dir, e.name)) : 0;
+  return n;
+}
+module.exports = { links, openRoot, resolveIn, list, view, rename, dragPaths, filesUnder, DRAG_MAX, isText, textContent, inside, COPY_MAX, PAGE, TEXT_MAX, IMAGE_MAX, IMAGES };

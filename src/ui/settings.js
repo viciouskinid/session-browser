@@ -26,6 +26,10 @@ function openSettings(cat) {
     el('label', { class: 'scheck' }, el('input', { type: 'checkbox', checked: on, onchange: e => save({ [id]: e.target.checked }) }), el('span', {}, label)),
     el('div', { class: 'shint' }, hint));
 
+  const sizeRow = (attrs, id, label, hint, list, dflt) => el('div', attrs, el('label', { class: 'slabel' }, label), el('div', { class: 'shint' }, hint),
+    el('select', { 'aria-label': label, onchange: async e => { await save({ [id]: Number(e.target.value) }); redraw(); } },
+      ...list.map(v => el('option', { value: String(v), selected: (list.includes(ui()[id]) ? ui()[id] : dflt) === v }, v + ' MB'))));
+
   // ---------- General
   // The pages are cut from the five builders below: each builder draws all of its rows into a hidden box (put), and a page takes the rows it wants by their data-sid.
   let sink = null;
@@ -36,7 +40,7 @@ function openSettings(cat) {
   const takeBy = (kids, test) => kids.filter(k => test(sidOf(k)));
   const page = (title, intro, kids) => fill(content, el('h4', {}, title), intro ? el('p', { class: 'shint' }, intro) : null, ...kids);
   function drawGeneralPage() { const k = capture(drawGeneral); window.tkLogRefresh = null;
-    page('General', 'How new tabs start, how the address bar searches, new windows from pages, and downloads.', takeIds(k, ['home', 'engine', 'sameSiteOpen', 'devDock', 'peakSpeed', 'autoRename', 'downloadDir'])); }
+    page('General', 'How new tabs start, how the address bar searches, new windows from pages, and downloads.', takeIds(k, ['home', 'engine', 'sameSiteOpen', 'devDock', 'peakSpeed', 'autoRename', 'downloadDir', 'captureReplyMB', 'captureTotalMB', 'saveFileMB', 'saveTotalMB'])); }
   function drawSpellingPage() { const k = capture(drawGeneral); window.tkLogRefresh = null;
     page('Spelling and words', 'Red underlines, suggestions, your own words, and looking words up.', takeIds(k, ['spellLanguage', 'customWords', 'hoverSpell', 'dblSpell', 'spellLog', 'synonymLookup', 'dictionarySource'])); }
   function drawTasksPage() { const k = capture(drawGeneral);
@@ -210,6 +214,10 @@ function openSettings(cat) {
             el('div', { class: 'srow' }, el('button', { type: 'button', class: 'btn', onclick: async () => { await save({ maxDownloadSpeed: null }); redraw(); } }, 'Reset record')))
           : el('div', { class: 'shint' }, 'Nothing recorded yet. The fastest speed of any download is kept here, with its date and time.')),
       check({ class: 'sfield', 'data-sid': 'autoRename' }, 'autoRenameExisting', 'When a name is already taken, rename the existing file automatically', 'Off by default: a new file is saved as “name (1)” and the list offers “Rename existing?”. On: the new file (or the file you rename) takes the name straight away, the old file becomes “name (1)”, and the list offers Revert.', !!ui().autoRenameExisting),
+      sizeRow({ class: 'sfield', 'data-sid': 'captureReplyMB' }, 'captureReplyMB', 'Recording: largest reply kept', 'Text replies longer than this are cut off while recording site traffic. The panel tells you and can raise it for one recording.', [1, 2, 4, 8, 16, 32], 4),
+      sizeRow({ class: 'sfield', 'data-sid': 'captureTotalMB' }, 'captureTotalMB', 'Recording: most kept in one recording', 'Everything a recording holds, in memory.', [50, 100, 200, 400], 100),
+      sizeRow({ class: 'sfield', 'data-sid': 'saveFileMB' }, 'saveFileMB', 'Saving a site: largest file', 'A larger file (a 3D model or a video, say) is left out of “Save this site’s files”. You are told and can save again with a higher limit.', [50, 100, 150, 250], 150),
+      sizeRow({ class: 'sfield', 'data-sid': 'saveTotalMB' }, 'saveTotalMB', 'Saving a site: most in one save', 'All the files of one saved site together.', [200, 400, 600, 1000], 200),
       el('div', { class: 'sfield', 'data-sid': 'downloadDir' }, el('div', { class: 'slabel' }, 'Download folder'),
         el('div', { class: 'sdir', title: S.downloadDir || '' }, S.downloadDir || ''),
         el('div', { class: 'shint' }, isDefault ? 'The default: a folder named after the application inside your Downloads folder. It is created when the first file arrives.' : 'A folder you chose.'),

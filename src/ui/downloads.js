@@ -92,9 +92,9 @@ function row(d) {
   const pct = d.total > 0 ? Math.min(100, Math.round(d.received / d.total * 100)) : null;
   const when = stamp(d);
   // A finished file can be dragged out of the panel onto a page's upload area (the app starts a real file drag).
-  const canDrag = done && !d.missing && !d.extracting && !d.isDir;   // a folder is opened or shown, not dragged
+  const canDrag = done && !d.missing && !d.extracting && !d.zipping;   // v71: folders too
   return el('div', { class: 'dl' + (done && d.missing ? ' gone' : '') + (canDrag ? ' dragfile' : ''), role: 'listitem', draggable: canDrag ? 'true' : null,
-    title: canDrag ? 'Drag onto a web page to upload this file, or into a folder to copy it there' : null,
+    title: canDrag ? (d.isDir ? 'Drag onto a web page that takes folders, or into a folder to copy it there' : 'Drag onto a web page to upload this file, or into a folder to copy it there') : null,
     onmouseenter: () => { clashHold(d.id); if (canDrag) sb.invoke('dl:grab', true); }, onmouseleave: () => { clashRelease(d.id); if (canDrag) sb.invoke('dl:grab', false); },   // lets a file be dragged to a folder without bringing this app in front of it
     ondragstart: e => { if (!canDrag) return; e.preventDefault(); sb.invoke('dl:drag', d.id).then(r => { if (!r.ok) say(r.error); }); },
     oncontextmenu: e => { e.preventDefault(); sb.invoke('dl:menu', d.id); } },
@@ -115,7 +115,7 @@ function row(d) {
         usable && d.isDir ? ibtn('zipup', d.zipping ? 'Zipping…' : 'Zip this folder again (next to it; the folder is kept)', () => act('dl:zipfolder', d.id), d.zipping ? 'busy' : '')
           : usable && d.isZip ? ibtn('zip', d.extracting ? 'Extracting…' : d.extracted ? 'Open the extracted folder' : 'Extract next to the zip', () => act('dl:extract', d.id), d.extracting ? 'busy' : '') : (usable ? blank() : null),
         usable && d.isDir && !d.zipping ? ibtn('explore', 'Explore this folder here: browse it, view text and pictures, drag files into pages', () => exploreOpen(d.id))
-          : usable && d.isZip ? ibtn('zipdel', 'Extract, open the folder, then delete the zip (to the Recycle Bin / Trash)', () => act('dl:extract', d.id, { deleteAfter: true }), 'danger') : (usable ? blank() : null),
+          : usable && d.isZip ? ibtn('zipdel', 'Extract and delete the zip (to the Recycle Bin / Trash)', () => act('dl:extract', d.id, { deleteAfter: true }), 'danger') : (usable ? blank() : null),
         usable ? ibtn('folder', 'Show in folder', () => act('dl:show', d.id)) : null,
         d.hasLink ? ibtn('link', 'Copy download link', () => copyLink(d)) : (usable ? blank() : null),   // available while downloading and after, even if the file is gone
         usable && !d.extracting && !d.zipping ? ibtn('rename', 'Rename', () => startRename(d.id)) : (usable ? blank() : null),

@@ -36,3 +36,6 @@
 .exrow .exact{width:24px;height:24px;padding:0}
 .exrow input.rn{width:100%;box-sizing:border-box}
 .exrow .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* v71: all files of a folder, dragged together */
+.loose{display:flex;gap:8px;align-items:center;position:sticky;top:0;z-index:1;background:var(--chrome);padding:6px 0}
+.loose .chip{flex:1;min-width:0;padding:8px 10px;border:1px dashed var(--accent);border-radius:8px;cursor:grab;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}

@@ -77,13 +77,18 @@ function buildTemplate(p, a) {
   return t;
 }
 
-// The three-dot menu at the top right (it replaces the application menu). `s` = { hasPage, canSuggest, hasView }; `a` = the actions.
+// The three-dot menu at the top right (it replaces the application menu). `s` = { hasPage, canSuggest, hasView, capturing }; `a` = the actions.
 function buildMainMenu(s, a) {
   return [
     { label: 'Settings', icon: 'settings', click: () => a.settings() },
     { type: 'separator' },
     { label: 'Use a saved login…', icon: 'key', accelerator: 'CmdOrCtrl+Shift+L', enabled: !!(s.hasPage && s.canSuggest), click: () => a.suggestLogin() },
     { label: 'Open in system browser', icon: 'external', enabled: !!s.hasPage, click: () => a.external() },
+    ...(s.capturing   // v75: a capture is running while the page is used
+      ? [{ label: 'Finish saving this site', icon: 'save', click: () => a.saveFinish() }, { label: 'Cancel saving this site', icon: 'exit', click: () => a.saveCancel() }]
+      : [{ label: 'Save this site\'s files', icon: 'save', enabled: !!s.hasPage, click: () => a.saveSite() }, { label: 'Record and save while I use the page', icon: 'save', enabled: !!s.hasPage, click: () => a.saveLive() }]),
+    { label: 'Record site traffic…', icon: 'search', enabled: !!s.hasView, click: () => a.traffic() },
+    { label: 'Site scripts…', icon: 'settings', click: () => a.scripts() },
     { type: 'separator' },
     { label: 'Exit', icon: 'exit', click: () => a.exit() }
   ];

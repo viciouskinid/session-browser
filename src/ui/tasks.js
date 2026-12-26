@@ -261,7 +261,8 @@
     if (!steps.length && !schedule) return null;
     const url = typeof t.url === 'string' && /^https?:\/\/\S{1,1990}$/i.test(t.url) ? t.url : null;   // the page the account was on when the timed action window was opened
     const base = normalizeBase(t.base);
-    return { steps, schedule, show: t.show === true ? true : t.show === false ? false : null, url, ...(base ? { base } : {}), log: normalizeLog(t.log) };
+    const title = str(t.title, 80);   // v78: the page's name, for the hover text on the clock icon
+    return { steps, schedule, show: t.show === true ? true : t.show === false ? false : null, url, ...(title ? { title } : {}), ...(base ? { base } : {}), log: normalizeLog(t.log) };
   }
   // For the Save button: the first problem, or { ok: true, task }.
   function check(t, now = Date.now()) {

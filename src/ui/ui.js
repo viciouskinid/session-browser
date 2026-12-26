@@ -134,7 +134,7 @@ const sbRelease = () => { sbDown = false; clearTimeout(sbDownTimer); if (sbPendi
 $('#sidebar').addEventListener('pointerdown', () => { sbDown = true; clearTimeout(sbDownTimer); sbDownTimer = setTimeout(sbRelease, 4000); }, true);
 for (const ev of ['pointerup', 'pointercancel', 'dragend', 'contextmenu', 'blur']) window.addEventListener(ev, () => { if (sbDown) setTimeout(sbRelease, 0); }, true);
 function sidebarSig(ws) {
-  return JSON.stringify([ws.id, ws.lastSessionId, !!S.notesAllOpen, notesShowHidden, S.trail, S.allNotes, S.sessions.filter(x => x.workspaceId === ws.id).map(x => [x.id, x.label, x.status, x.login, x.open, x.activity, x.loading, x.error, x.title, x.sortOrder, x.createdAt, x.alarm, x.alarmState, x.taskRun, !!(x.task && x.task.schedule && x.task.schedule.enabled)]), !!S.loadAll, S.recording, BUILD_STAMP]);
+  return JSON.stringify([ws.id, ws.lastSessionId, !!S.notesAllOpen, notesShowHidden, S.trail, S.allNotes, S.sessions.filter(x => x.workspaceId === ws.id).map(x => [x.id, x.label, x.status, x.login, x.open, x.activity, x.loading, x.error, x.title, x.sortOrder, x.createdAt, x.alarm, x.alarmState, x.taskRun, !!(x.task && x.task.schedule && x.task.schedule.enabled), x.taskPage, x.task && x.task.schedule]), !!S.loadAll, S.recording, [...picked], BUILD_STAMP]);
 }
 function renderSidebar() {
   const side = $('#sidebar'), ws = S.workspaces.find(w => w.id === S.activeWorkspaceId);
@@ -164,6 +164,16 @@ function renderSidebar() {
           title: 'Start over with a fresh signed-out session', onclick: e => { e.stopPropagation(); call('sess:close', cur.id); } }, icon('x', 14)) : null));
   };
 
+  // v77: Ctrl (Cmd on a Mac) picks several accounts, Shift picks a run of them; right-click one of them to act on all.
+  for (const id of [...picked]) if (!assigned.some(x => x.id === id)) picked.delete(id);
+  const pick = (s, e) => {
+    if (!picked.size && sel && sel.id !== s.id && assigned.some(x => x.id === sel.id)) picked.add(sel.id);   // the account showing counts as picked
+    if (e.shiftKey) { const ids = assigned.map(x => x.id), a = ids.indexOf(pickFrom && ids.includes(pickFrom) ? pickFrom : sel ? sel.id : s.id), b = ids.indexOf(s.id); for (let i = Math.min(a < 0 ? b : a, b); i <= Math.max(a, b); i++) picked.add(ids[i]); }
+    else { if (picked.has(s.id)) picked.delete(s.id); else picked.add(s.id); pickFrom = s.id; }
+    tellPicked(); renderSidebar();
+  };
+  pickNow = id => { const s = assigned.find(x => x.id === id); if (s) pick(s, { shiftKey: false }); };
+  const picking = e => e.ctrlKey || e.metaKey || e.shiftKey;
   // Right-click an account for Rename, Move up/down, Close and Remove.
   const clearSessMarks = () => document.querySelectorAll('.item.drop-before,.item.drop-after').forEach(t => t.classList.remove('drop-before', 'drop-after'));
   const item = (s, idx) => {
@@ -174,10 +184,10 @@ function renderSidebar() {
     // page (sitepreload.js), because the row is where the pointer already is.
     const viewing = isSel && live;   // the account is showing: only its page counts then, not the row
     const touch = () => { if (ringing && !viewing && !touch.sent) { touch.sent = true; sb.invoke('alarm:ack', s.id).then(() => { touch.sent = false; }); } };
-    return el('div', { class: 'item st-' + act + (isSel ? ' sel' : '') + (live ? '' : ' closed') + (tint ? ' alarmc' : '') + (ringing ? ' alarm-ring' : ''), 'data-sid': s.id, draggable: 'true',
+    return el('div', { class: 'item st-' + act + (isSel ? ' sel' : '') + (picked.has(s.id) ? ' picked' : '') + (live ? '' : ' closed') + (tint ? ' alarmc' : '') + (ringing ? ' alarm-ring' : ''), 'data-sid': s.id, draggable: 'true',
       style: tint ? `--abg:${tint};--afg:${Alarm.textOn(tint)}` : null,
       onpointermove: touch, onpointerdown: touch, onfocusin: touch,
-      oncontextmenu: e => { touch(); e.preventDefault(); call('ctx:account', s.id); },
+      oncontextmenu: e => { touch(); e.preventDefault(); if (picked.size && !picked.has(s.id)) clearPicked(); call('ctx:account', s.id); },
       ondragstart: e => { dragSess = s.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.id); e.currentTarget.classList.add('dragging'); },
       ondragend: e => { dragSess = null; e.currentTarget.classList.remove('dragging'); clearSessMarks(); },
       ondragover: e => {
@@ -197,11 +207,11 @@ function renderSidebar() {
       el('div', { class: 'line',
         onmouseenter: e => miniOn() ? miniShow(e.currentTarget, s, ws.id) : hoverNotes(s, e.currentTarget), onmouseleave: () => { if (!miniOn()) hoverNotes(null); },
         onfocusin: e => miniOn() ? miniShow(e.currentTarget, s, ws.id) : hoverNotes(s, e.currentTarget), onfocusout: () => { if (!miniOn()) hoverNotes(null); } },
-        el('button', { class: 'row', 'aria-current': isSel ? 'true' : null, title: [s.label, LOGIN_TEXT[s.login || 'unknown'] + (live ? '' : ' · Closed'), ACTIVITY[act][0] + ': ' + ACTIVITY[act][1], live && s.title ? s.title : ''].filter(Boolean).join('\n'), onclick: () => call('sess:select', s.id) },
-          el('span', { class: 'av' },
+        el('button', { class: 'row', 'aria-current': isSel ? 'true' : null, title: [s.label, LOGIN_TEXT[s.login || 'unknown'] + (live ? '' : ' · Closed'), ACTIVITY[act][0] + ': ' + ACTIVITY[act][1], live && s.title ? s.title : ''].filter(Boolean).join('\n'), onclick: e => { if (picking(e)) return pick(s, e); pickFrom = s.id; clearPicked(); call('sess:select', s.id); } },
+          el('span', { class: 'av', title: /^https?:/i.test(ws.startUrl || '') ? 'Go to ' + ws.startUrl : null, onclick: e => { e.stopPropagation(); if (picking(e)) return pick(s, e); clearPicked(); call('sess:home', s.id); } },   // v76: the avatar goes to the tab's address
             el('span', { class: 'avatar', style: `background:hsl(${hue(s.id)} 45% 38%)` }, s.label.slice(0, 1).toUpperCase()),
             el('i', { class: 'ring', 'aria-hidden': 'true' }),
-            (s.task && s.task.schedule && s.task.schedule.enabled && s.task.steps.length) || s.taskRun ? el('span', { class: 'tkicon' + (s.taskRun ? ' run' : ''), role: 'button', tabindex: '0', title: (s.taskRun ? 'A timed action is running' : 'A timed action is on for this account') + (s.task && s.task.url ? '. Click to open the page it runs on' : ''), 'aria-label': 'Timed action: open its page', onclick: e => { e.stopPropagation(); openTaskPage(s.id); }, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openTaskPage(s.id); } } }, icon('clock')) : null,
+            (s.task && s.task.schedule && s.task.schedule.enabled && s.task.steps.length) || s.taskRun ? el('span', { class: 'tkicon' + (s.taskRun ? ' run' : ''), role: 'button', tabindex: '0', title: taskTip(s), 'aria-label': 'Timed action: open its page', onclick: e => { e.stopPropagation(); openTaskPage(s.id); }, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openTaskPage(s.id); } } }, icon('clock')) : null,
             el('span', { class: 'dot ' + (s.login || 'unknown'), title: LOGIN_TEXT[s.login || 'unknown'], role: 'img', 'aria-label': LOGIN_TEXT[s.login || 'unknown'] })),
           el('span', { class: 'text' }, el('div', { class: 'label' }, s.label),
             el('div', { class: 'sub' + (s.error ? ' err' : '') + ' ' + (s.login || '') },
@@ -330,12 +340,24 @@ const ACTIVITY = { limited: ['Limit reached', 'The page says you are out of mess
 // The collapsed accounts column (v60): at or under 70 px wide the list is avatars only, and hovering or focusing a row asks the app to draw that row, grown to the
 // right, in a window above the page (it cannot be drawn here: the page covers this one).
 const miniOn = () => !!S.sidebarOpen && Number(S.sidebarWidth) <= 70;
+// v77: the picked accounts (see pick() where the list is built)
+const picked = new Set(); let pickFrom = null, pickNow = () => {};
+const tellPicked = () => sb.invoke('sess:picked', [...picked]);
+function clearPicked() { if (!picked.size) return; picked.clear(); tellPicked(); renderSidebar(); }
+sb.on('acct-pick', id => pickNow(String(id)));
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('#scrim').hidden) clearPicked(); });
+// v78: hovering the clock shows when the timed action runs and on which page, nothing else
+function taskTip(s) {
+  const sc = s.task && s.task.schedule && s.task.schedule.enabled ? s.task.schedule : null;
+  const day = sc && sc.kind === 'days' ? sc.days.map(d => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d]).join(', ') + ' ' : sc && sc.kind === 'once' ? sc.date.split('-').reverse().join('/') + ' ' : '';
+  return [sc ? day + Tasks.fmtTime(sc.time, Alarm.use12h()) : '', s.taskPage || ''].filter(Boolean).join(' · ');
+}
 function miniShow(row, s, wsId) {
   const item = row.closest('.item'), av = row.querySelector('.avatar'), dot = row.querySelector('.dot'), sub = row.querySelector('.sub'), cs = getComputedStyle;
   const r = item.getBoundingClientRect();
   call('mini:show', { kind: s ? 'acct' : 'un', id: s ? s.id : null, wsId, label: s ? s.label : 'Unassigned session', sub: sub ? sub.textContent : '', err: !!(sub && sub.classList.contains('err')),
     initial: av ? av.textContent : '?', avBg: av ? cs(av).backgroundColor : '', ring: s ? cs(item).getPropertyValue('--c').trim() : '', dashed: !!(s && item.classList.contains('st-inactive')),
-    dot: dot ? cs(dot).backgroundColor : '', sel: item.classList.contains('sel'), closed: item.classList.contains('closed'), task: !!row.querySelector('.tkicon'), taskRun: !!row.querySelector('.tkicon.run') }, { top: r.top, bottom: r.bottom });
+    dot: dot ? cs(dot).backgroundColor : '', sel: item.classList.contains('sel'), closed: item.classList.contains('closed'), home: s ? (S.workspaces.find(w => w.id === wsId) || {}).startUrl || '' : '', task: !!row.querySelector('.tkicon'), taskTip: (row.querySelector('.tkicon') || {}).title || '', taskRun: !!row.querySelector('.tkicon.run') }, { top: r.top, bottom: r.bottom });
 }
 // v63: the wheel over a collapsed row (its card is a window above the list) scrolls the list, then the row now under the pointer shows its card.
 sb.on('rail-wheel', p => {
@@ -376,6 +398,7 @@ function renderLayout() {
 
   $('#downloads').setAttribute('aria-pressed', String(!!S.downloadsOpen));
   // Developer console (v59): pressed while it is open for the page in front; the corner number is that page's errors since it loaded.
+  $('#trafficbtn').hidden = !(S.traffic && S.traffic.on);
   { const b = $('#devbtn'), n = Number(S.nav && S.nav.errors) || 0, bad = $('#devbadge'); b.setAttribute('aria-pressed', String(!!S.devOpen));
     bad.hidden = n < 1; bad.textContent = n > 99 ? '99+' : String(n); b.title = n ? `Developer console (F12): ${n} error${n === 1 ? '' : 's'} on this page` : 'Developer console (F12)'; b.setAttribute('aria-label', n ? `Developer console, ${n} error${n === 1 ? '' : 's'}` : 'Developer console'); }
   // Header readouts (Settings > Resources > Header): CPU is off and RAM is on until chosen otherwise. With both off the whole readout goes.
@@ -523,7 +546,7 @@ function alarmDialog(s) {
 
 // The highlight window (v51): the row's background colour. It is removed when the alarm goes off, unless "Remove the highlight when the alarm goes off" is
 // unticked (then it stays until cleared). With no alarm time the highlight always stays until cleared. Saving keeps the alarm's time and sound as they are.
-function highlightDialog(s) {
+function highlightDialog(s, ids) {   // ids (v77): several picked accounts get the same colour
   const scrim = $('#scrim'), form = $('#dialog');
   if (!scrim.hidden) return;
   const cur = s.alarm || {}; let color = cur.color || null;
@@ -543,7 +566,7 @@ function highlightDialog(s) {
   const sameTime = c => (hasTime ? { at: cur.at, sound: cur.sound === true, color: c } : { color: c });
   const clearBtn = cur.color ? el('button', { type: 'button', class: 'btn', onclick: () => done(() => hasTime ? call('alarm:set', s.id, sameTime(null)) : call('alarm:clear', s.id)) }, 'Clear highlight') : null;
   fill(form,
-    el('h3', { id: 'dlg-title' }, `Highlight: ${s.label}`),
+    el('h3', { id: 'dlg-title' }, ids ? `Highlight ${ids.length} accounts` : `Highlight: ${s.label}`),
     cur.color ? el('p', { class: 'alarmstatus' }, 'A highlight colour is set.') : null,
     el('div', { class: 'alarmcolor' }, el('span', { class: 'alarmlbl' }, 'Highlight colour'),
       el('div', { class: 'swatches', role: 'group', 'aria-label': 'Highlight colour' }, swatch('No colour', null), ...Alarm.PALETTE.map(([n, h]) => swatch(n, h)), picker),
@@ -556,6 +579,7 @@ function highlightDialog(s) {
   form.onsubmit = async e => {
     e.preventDefault();
     const r = await sb.invoke('alarm:set', s.id, { ...sameTime(color), keep: hasTime && color ? !remove.checked : false });
+    if (r.ok) for (const other of (ids || []).filter(x => x !== s.id)) await call('alarm:set', other, { color, keep: false });
     if (r.ok) done(); else err.textContent = r.error || 'Could not set the highlight.';
   };
   form.onkeydown = e => { if (e.key === 'Escape') done(); };
@@ -583,6 +607,12 @@ function syncRing() {
   else if (!want && ringTimer) { clearInterval(ringTimer); ringTimer = null; }
 }
 
+async function removeSessions(ids) {
+  const names = S.sessions.filter(x => ids.includes(x.id)).map(x => x.label);
+  const v = await ask({ title: `Remove ${names.length} accounts?`, danger: true, confirm: 'Remove accounts',
+    body: `${names.join(', ')}. This deletes their saved data from this computer and signs you out of them here. The online accounts are not deleted.` });
+  if (v) { for (const id of ids) await call('sess:remove', id); clearPicked(); }
+}
 async function removeSession(s) {
   const pending = s.status === 'pending';
   const v = await ask({ title: pending ? 'Discard this session?' : `Remove ${s.label}?`, danger: true, confirm: pending ? 'Discard' : 'Remove account',
@@ -604,6 +634,7 @@ $('#keys').addEventListener('mousedown', e => e.preventDefault());
 $('#searchbtn').onclick = () => openSearch();
 $('#devbtn').onclick = () => call('dev:console');
 $('#keys').onclick = () => call('side:toggle', 'passwords');
+$('#trafficbtn').onclick = () => call('side:toggle', 'traffic');   // v69: shown only while recording
 $('#sessions').onclick = () => call('side:toggle', 'sessions');
 $('#menu').onclick = () => { const r = $('#menu').getBoundingClientRect(); call('menu:open', { x: r.right - 4, y: r.bottom + 2 }); };
 function renderDownloads(p) {
@@ -630,7 +661,7 @@ window.addEventListener('keydown', e => {
 });
 sb.on('state', s => { S = s; render(); });
 sb.on('notice', toast);
-sb.on('ctx', async ({ action, id, steps }) => {
+sb.on('ctx', async ({ action, id, ids, steps }) => {
   if (action === 'starturl') {   // a website tab, not an account
     const ws = S && S.workspaces.find(x => x.id === id); if (!ws) return;
     const v = await ask({ title: 'Change start address', confirm: 'Save', body: 'The address this website tab starts on. Notes and links must be on the same website as this address.', fields: [{ name: 'url', label: 'Address', value: ws.startUrl === 'about:blank' ? '' : ws.startUrl }] });
@@ -638,7 +669,7 @@ sb.on('ctx', async ({ action, id, steps }) => {
     return;
   }
   const s = S && S.sessions.find(x => x.id === id); if (!s) return;
-  if (action === 'rename') renameSession(s); else if (action === 'remove') removeSession(s); else if (action === 'alarm') alarmDialog(s); else if (action === 'highlight') highlightDialog(s); else if (action === 'watch') watchDialog(s); else if (action === 'tasks') taskDialog(s, Array.isArray(steps) ? steps : null);
+  if (action === 'removemany') return removeSessions(ids); if (action === 'rename') renameSession(s); else if (action === 'remove') removeSession(s); else if (action === 'alarm') alarmDialog(s); else if (action === 'highlight') highlightDialog(s, ids); else if (action === 'watch') watchDialog(s); else if (action === 'tasks') taskDialog(s, Array.isArray(steps) ? steps : null);
 });
 sb.on('downloads', renderDownloads);
 // Drag the edge of the accounts panel to resize it. The page shows the new width at once; the app moves the page views to match and keeps

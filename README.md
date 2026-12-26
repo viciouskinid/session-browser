@@ -439,6 +439,78 @@ See `SECURITY.md`.
 - Setting a colour that is already on the account no longer moves it in Recent colours.
 - **Open closed accounts** (the button left of Back) now opens an account that has a timed action on the page that action was saved on, instead of its last page. Only for that button, and only when the saved page is on the same website the account would have opened on.
 
+## Added in v78
+
+**Web Workers.** What a page loads and sends from inside a Web Worker (and from workers it starts) is now saved by both save entries and recorded by the traffic recorder, with the same size limits and blanking. The worker scripts are saved too. Shared workers belong to the browser rather than the tab and are still not seen.
+
+**Remove the website's address.** A box on the Site traffic tab, ticked by default, for the export and the timeline: the website's domain becomes `site.example` (subdomains keep their first part), its name on its own becomes `site`, and the file is `site-traffic.md`. Other companies' domains are left, and so is the saved site folder.
+
+**Timed actions.** Hovering the clock shows the time and the page name.
+
+**Closing** the app (window close or Exit) asks first, and says what would be interrupted.
+
+## Added in v77
+
+**One capture.** The menu entry is now **Record and save while I use the page**. It reloads the page, records the site traffic from the first request while saving the site's files, and keeps going while you use the page. Press **Finish** and you get two things in Downloads: the saved site folder, and a traffic export (`site-traffic <website>.md`). Cancel writes neither. The export has text and ids blanked as before; the saved folder is **not** blanked, so do not share it if the page showed private things. Record on the Site traffic tab and **Save this site's files** still work on their own.
+
+**Several accounts at once.** Ctrl+click (Cmd+click on a Mac) accounts to pick them; the one already showing is included. Shift+click picks a run. Right-click a picked account for Highlight, Open, Close, Log out and Remove for all of them. A plain click or Esc clears the picks. In the collapsed column, Ctrl+click the card that appears on hover.
+
+**Unzipping** no longer opens Windows File Explorer (or the Mac / Linux file manager). The button is now **Extract and delete zip**, and **Open the extracted folder** opens it in the app's own explorer.
+
+## Added in v76
+- Clicking an account's **avatar** shows the account on the tab's starting address. Clicking the rest of the row works as before. In the collapsed column, click the avatar for the address and the name that slides out to just show the account.
+
+## Added in v75
+- **Zip folder** in the file explorer now replaces the folder with the zip. The folder goes to the Recycle Bin / Trash. A folder holding links is kept.
+- **Delete** in the file explorer (right-click, or the Delete key), for one item or a selection. Asks first; items go to the bin.
+- A saved site has `clicked.html` (the page as you left it, including what you typed, never passwords) and `refreshed.html` (after a reload), both without scripts, plus `original.html`. `index.html` is gone.
+- **Save while I use the page** (main menu): reloads, keeps capturing while you click around, and writes the folder when you press **Finish**. Pop-ups and new tabs are not captured.
+- `original.html` opened from the explorer is served like its own website (using `site.json`). Anything needing the real server still does not work.
+
+## Added in v74
+- **Save this site's files** now keeps files the page's code fetches (models, textures, sounds, fonts, archives…), recognised by their contents. Data replies (JSON, text) are still left out; a binary data reply can be taken for a file.
+- 3D models are also copied to `models/` in the saved folder; a `.gltf` comes with the `.bin` and textures it names.
+- Only what the page loads while it is being saved is caught. A model that loads after a click is not.
+- **Size limits** are in Settings, General. Defaults: 4 MB per recorded reply, 100 MB per recording, 150 MB per saved file, 200 MB per saved site. You are warned when one is exceeded and can raise them 4x for one recording or one save.
+
+## Added in v73
+- **Save this site's files** (main menu). Reloads the page on screen, scrolls it, and saves it with the files it loaded to a new folder in Downloads (`site <address>`). Links to other pages are not followed.
+- `index.html` is the page as it looked, with scripts removed. `original.html` is what the server sent, with its scripts; it may not work away from the website. Open either from the file explorer.
+- Data requests are not saved. Sign-in, search and sending do not work in a copy. Anything not saved still points to the website. Stops at 2,000 files or 200 MB.
+- **Nothing is blanked out.** A page saved while signed in can contain your name, messages or account details.
+
+## Added in v72
+- **Zip folder** in the file explorer (button on a folder row, and its right-click menu). Makes `<name>.zip` next to the folder; the folder is kept and nothing is overwritten.
+- **Screen changes and your actions** are recorded with site traffic: elements added, removed, shown or hidden, and what you clicked or typed into (not what you typed). **Timeline** shows them with the requests, and the export includes it. Links between a request and a change are by timing only. Closed shadow roots, canvas drawing and other sites' frames are not seen.
+- **Site scripts** (main menu, or the button on the Site traffic tab): your own JavaScript for one website. Off until you tick it; editing the code switches it off again. It runs in every account on that exact address (scheme, host, port), once per page load, apart from the page's own scripts. `sb.panel(title)` gives a floating box, `sb.el(tag, attributes, ...children)` builds elements.
+- Only add scripts you have read and trust: a script can do anything you can do on that website. Check the website's terms allow automation.
+
+## Added in v71
+
+- **Drag folders onto websites.** Folder rows in the folder explorer and in the Downloads list can be dragged onto a page's drop area, alone or selected together with files. A site that accepts folders gets the whole structure; many upload boxes only take files and will ignore a folder.
+- **For sites that only take files:** right-click a folder, **Select all files inside**. A bar appears with "Drag N files", covering subfolders too (the folder structure is lost). **Clear** removes it.
+- A folder is refused if it holds a link that leads outside the opened folder, is broken or loops back, and a drag of more than 500 files is refused.
+
+## Added in v70
+
+- **Record and reload** (Site traffic tab): starts recording and then reloads the page, skipping the browser cache and service workers until you press Stop, so the first requests of the load are captured.
+- **The page's HTML is now recorded** (each page load in the tab), including redirects. In the app you see the whole HTML (up to 2 MB). In the export the markup and visible text are left out, and only data built into the page as JSON (`<script type="application/json">` blocks and `window.NAME = {...}`) is kept, redacted like other data. Data built in some other way is not picked out.
+- Recording stays on across reloads and moves to another website in the same tab.
+
+## Added in v69
+
+- **Site traffic recorder** (three-dot menu, "Record site traffic…"). Press **Record this tab**, use the website, press **Stop**. The side panel lists the page's data requests (fetch / XHR, streamed replies, WebSocket messages), with search and a view of each request and response. A red dot in the toolbar shows while it records. Images, fonts and scripts are not listed.
+- **Export for AI** makes one file that groups repeated requests, shows the shape of the data and short samples. You see it first, can edit it, then Save to Downloads or Copy.
+- **Redaction.** Cookies and sign-in headers are never stored. In the export, text becomes placeholders (`<text 12 chars>`, `<email>`, `<uuid>`, `<secret>`) unless it is clearly a protocol word (a type, role or status). Field names and the words in addresses are kept, so a name can still appear there: read it before sharing. The list in the app shows the real data.
+- The recording is in memory only (1500 requests, 256 KB per body, 24 MB in all) and is gone when you press Clear or close the app. A tab being recorded is not frozen or unloaded to save memory.
+- Not captured: service workers, frames from other websites, pop-up windows, and anything from before you pressed Record.
+- Site plugins are not part of this version.
+
+## Added in v68
+
+- **Copy contents.** Right-click a text file in the folder explorer (txt, md, csv, log, json, xml, yaml, ini, HTML, CSS, code, or a file with no or an unknown extension that reads as text) to put its text on the clipboard without opening it. Not offered for folders, pictures, PDFs or binary files.
+- It copies the whole file. Above 5 MB it says so and copies nothing. The viewer's "Copy all" now follows the same rule (it used to copy only the 256 KB shown).
+
 ## Added in v67
 
 - **Unzipping no longer opens anything by itself.** The first extraction of a zip just adds the folder to the Downloads list (with Explore). Pressing the zip's button again once it is extracted still opens the folder, and "Extract, open the folder and delete zip" still opens it, since you asked for that.

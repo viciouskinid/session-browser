@@ -237,6 +237,24 @@ class DownloadManager extends EventEmitter {
       return { name: rec.name, files: out.files, bytes: out.bytes, id: rec.id };
     } finally { r.zipping = false; this._changed(true); }
   }
+  // v69: a text file the app itself made (the traffic export) is saved into the download folder and listed like a finished download.
+  // v73: a new folder in Downloads that `fill(path)` creates and fills (Save this site's files). It gets a free name, and joins the list.
+  addFolder(wanted, fill, source = {}) {
+    fs.mkdirSync(this.dir, { recursive: true });
+    const dir = uniquePath(this.dir, safeName(wanted), p => this.reserved.has(p) || fs.existsSync(p), true), now = Date.now();
+    let out; try { out = fill(dir); } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }   // no half-made folder is left (dir did not exist before)
+    const rec = { id: randomUUID(), name: path.basename(dir), path: dir, host: source.host || '', url: '', link: '', sessionId: source.sessionId || null, page: source.page || null, samples: 0, total: out.bytes, received: out.bytes, state: 'completed', paused: false, canResume: false, speed: 0, startedAt: now, endedAt: now, missing: false, isDir: true };
+    this.items.set(rec.id, rec); this.store.upsertDownload(plain(rec)); this._changed(true);
+    return { id: rec.id, name: rec.name, files: out.files, bytes: out.bytes };
+  }
+  addText(wanted, text) {
+    fs.mkdirSync(this.dir, { recursive: true });
+    const file = uniquePath(this.dir, safeName(wanted), p => this.reserved.has(p) || fs.existsSync(p)), bytes = Buffer.byteLength(text), now = Date.now();
+    fs.writeFileSync(file, text, { flag: 'wx' });
+    const rec = { id: randomUUID(), name: path.basename(file), path: file, host: '', url: '', link: '', samples: 0, total: bytes, received: bytes, state: 'completed', paused: false, canResume: false, speed: 0, startedAt: now, endedAt: now, missing: false };
+    this.items.set(rec.id, rec); this.store.upsertDownload(plain(rec)); this._changed(true);
+    return { id: rec.id, name: rec.name };
+  }
   // Moves the zip to the Recycle Bin / Trash (recoverable). Only offered after it was extracted.
   async trashZip(id) {
     const r = this.items.get(id);

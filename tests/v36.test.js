@@ -68,10 +68,10 @@ test('dirBytes adds up a folder', async () => {
   assert.equal(await dirBytes(d), 5);
 });
 
-test('the Downloads panel treats a folder entry as a folder (icon, no drag, its own text) and the app refuses to drag one', () => {
+test('the Downloads panel treats a folder entry as a folder (icon, its own text); since v71 a folder is dragged after a safety check', () => {
   const ui = read('src/ui/downloads.js'), main = read('src/main.js');
-  assert.ok(ui.includes("class: 'tile folder'") && ui.includes('!d.isDir;') && ui.includes("'Folder'") && ui.includes('Delete the folder'));
-  assert.ok(main.includes('if (r.isDir) throw new Error(\'A folder cannot be dragged'));
+  assert.ok(ui.includes("class: 'tile folder'") && ui.includes("'Folder'") && ui.includes('Delete the folder'));
+  assert.ok(main.includes('if (r.isDir) return void startFileDrag(Explorer.dragPaths('));
   assert.ok(read('src/downloads.js').includes('await this._becomeFolder(r)'));
 });
 

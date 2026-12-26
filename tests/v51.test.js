@@ -19,7 +19,7 @@ test('v51: a kept highlight is only the colour once the alarm has been dealt wit
 test('v51: two menu entries and two windows; each leaves the other half alone', () => {
   const m = read('main.js'), u = read('ui/ui.js');
   for (const l of ["label: 'Alarm…', click: () => send('alarm')", "label: 'Highlight', submenu: highlightMenu(id, s, () => send('highlight'))", "label: 'Clear alarm'", "label: 'Clear highlight'"]) assert.ok(m.includes(l), l);
-  assert.match(u, /action === 'highlight'\) highlightDialog\(s\)/); assert.match(u, /function highlightDialog\(s\)/);
+  assert.match(u, /action === 'highlight'\) highlightDialog\(s(, ids)?\)/); assert.match(u, /function highlightDialog\(s(, ids)?\)/);
   const a = u.slice(u.indexOf('function alarmDialog'), u.indexOf('function highlightDialog')), h = u.slice(u.indexOf('function highlightDialog'), u.indexOf('// The sound: two soft tones'));
   assert.match(a, /`Alarm: \$\{s\.label\}`/); assert.doesNotMatch(a, /swatch|alarmcolor|Highlight colour/); assert.match(a, /color, keep/);
   assert.match(h, /`Highlight: \$\{s\.label\}`/); assert.match(h, /Remove the highlight when the alarm goes off/); assert.match(h, /at: cur\.at, sound: cur\.sound === true/);

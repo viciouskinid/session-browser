@@ -348,6 +348,7 @@ class Store {
     if (patch.themeLight !== undefined && id(patch.themeLight)) ui.themeLight = String(patch.themeLight);
     if (patch.themeDark !== undefined && id(patch.themeDark)) ui.themeDark = String(patch.themeDark);
     const width = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null; };
+    if (typeof patch.hideSite === 'boolean') ui.hideSite = patch.hideSite;   // v78: exports without the website's address
     for (const k of ['recX', 'recY']) if (Number.isInteger(patch[k])) ui[k] = Math.max(-20000, Math.min(20000, patch[k]));   // v64: where the step recorder's box was left
     if (patch.sidebarExpandW !== undefined && width(patch.sidebarExpandW, 180, 460) !== null) ui.sidebarExpandW = width(patch.sidebarExpandW, 180, 460);   // v61: the width the accounts panel returns to when expanded again
     if (patch.sidebarWidth !== undefined && width(patch.sidebarWidth, 64, 460) !== null) ui.sidebarWidth = width(patch.sidebarWidth, 64, 460);
@@ -358,6 +359,7 @@ class Store {
     if (patch.homeUrl !== undefined) ui.homeUrl = String(patch.homeUrl).trim();
     if (typeof patch.saveHistory === 'boolean') ui.saveHistory = patch.saveHistory;
     if (typeof patch.autoRenameExisting === 'boolean') ui.autoRenameExisting = patch.autoRenameExisting;   // v65: a taken download name renames the existing file by itself (Revert in the list)
+    for (const [k, list] of Object.entries(require('./capturelimits').CHOICES)) if (list.includes(patch[k])) ui[k] = patch[k];   // v74: size limits of recording and saving sites
     if (typeof patch.showCpu === 'boolean') ui.showCpu = patch.showCpu;   // header readouts: CPU off, RAM on unless chosen otherwise
     if (typeof patch.showRam === 'boolean') ui.showRam = patch.showRam;
     if (Array.isArray(patch.recentColors)) ui.recentColors = Alarm.cleanColors(patch.recentColors);   // non-standard highlight colours used lately
